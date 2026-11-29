@@ -40,6 +40,16 @@ enum MaterialType {
   DOCUMENT
   VIDEO
 }
+enum AssessmentQuestionType {
+  SINGLE_CHOICE
+  TRUE_FALSE
+  SHORT_TEXT
+  ESSAY
+}
+enum SubmissionStatus {
+  PENDING_REVIEW
+  GRADED
+}
 model Institution {
   id String @id @default(cuid())
   name String
@@ -67,6 +77,8 @@ model User {
   taughtClasses ClassGroup[] @relation("ClassTeacher")
   enrollments Enrollment[]
   auditEvents AuditEvent[] @relation("AuditActor")
+  gradedSubmissions AssessmentSubmission[] @relation("SubmissionGrader")
+  assessmentSubmissions AssessmentSubmission[] @relation("SubmissionStudent")
   @@unique([institutionId, email])
   @@index([institutionId, role, status])
 }
@@ -123,6 +135,7 @@ model ClassGroup {
   createdAt DateTime @default(now())
   enrollments Enrollment[]
   learningUnits LearningUnit[]
+  assessments Assessment[]
   @@unique([courseId, name])
   @@index([institutionId, courseId])
   @@index([teacherId])
@@ -170,6 +183,7 @@ model Lesson {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   materials LessonMaterial[]
+  assessments Assessment[]
   @@unique([unitId, position])
   @@index([unitId, isPublished])
 }
@@ -182,6 +196,80 @@ model LessonMaterial {
   type MaterialType @default(LINK)
   createdAt DateTime @default(now())
   @@index([lessonId])
+}
+model Assessment {
+ id String @id @default(cuid())
+ institutionId String
+ classId String
+ class ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+ lessonId String?
+ lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+ title String
+ instructions String?
+ totalPoints Float @default(10)
+ passingPoints Float?
+ dueAt DateTime?
+ maxAttempts Int @default(1)
+ isPublished Boolean @default(false)
+ showCorrectAnswers Boolean @default(false)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ questions AssessmentQuestion[]
+ submissions AssessmentSubmission[]
+ @@index([institutionId, classId, isPublished])
+ @@index([lessonId])
+}
+model AssessmentQuestion {
+ id String @id @default(cuid())
+ assessmentId String
+ assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+ prompt String
+ type AssessmentQuestionType
+ points Float @default(1)
+ position Int @default(0)
+ options AssessmentOption[]
+ answers AssessmentAnswer[]
+ @@unique([assessmentId, position])
+}
+model AssessmentOption {
+ id String @id @default(cuid())
+ questionId String
+ question AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+ label String
+ isCorrect Boolean @default(false)
+ selectedBy AssessmentAnswer[]
+}
+model AssessmentSubmission {
+ id String @id @default(cuid())
+ assessmentId String
+ assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+ studentId String
+ student User @relation("SubmissionStudent", fields: [studentId], references: [id], onDelete: Restrict)
+ attempt Int
+ status SubmissionStatus @default(PENDING_REVIEW)
+ score Float?
+ feedback String?
+ submittedAt DateTime @default(now())
+ gradedAt DateTime?
+ gradedById String?
+ gradedBy User? @relation("SubmissionGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+ answers AssessmentAnswer[]
+ @@unique([assessmentId, studentId, attempt])
+ @@index([studentId, submittedAt])
+ @@index([assessmentId, status])
+}
+model AssessmentAnswer {
+ id String @id @default(cuid())
+ submissionId String
+ submission AssessmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+ questionId String
+ question AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+ selectedOptionId String?
+ selectedOption AssessmentOption? @relation(fields: [selectedOptionId], references: [id], onDelete: SetNull)
+ responseText String?
+ isCorrect Boolean?
+ awardedPoints Float @default(0)
+ @@unique([submissionId, questionId])
 }
 model PasswordResetToken {
   id String @id @default(cuid())
