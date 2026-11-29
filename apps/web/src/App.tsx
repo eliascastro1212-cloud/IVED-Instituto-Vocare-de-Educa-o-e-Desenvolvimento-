@@ -25,6 +25,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [login, setLogin] = useState({ institutionSlug: "", email: "", password: "" });
   const [loginError, setLoginError] = useState("");
+  const [loginNotice, setLoginNotice] = useState("");
   const activationToken = new URLSearchParams(window.location.search).get("token");
   const [activationPassword, setActivationPassword] = useState("");
   const [activationConfirm, setActivationConfirm] = useState("");
@@ -66,6 +67,7 @@ export default function App() {
       await request("/api/auth/activate", { method: "POST", body: JSON.stringify({ token: activationToken, password: activationPassword }) });
       window.history.replaceState({}, "", window.location.pathname);
       setActivationMessage("Conta ativada com sucesso. Agora entre com seu e-mail e a nova senha.");
+      setLoginNotice("Conta ativada com sucesso. Entre com seu e-mail e a senha que acabou de criar.");
       setLogin((current) => ({ ...current, password: "" }));
     } catch (e) { setActivationMessage(e instanceof Error ? e.message : "Não foi possível ativar a conta."); }
     finally { setBusy(false); }
@@ -126,7 +128,7 @@ export default function App() {
       <section className="login-form-panel">
         <form className="login-form" onSubmit={handleLogin}>
           <span className="eyebrow">AMBIENTE ACADÊMICO</span><h2>Bem-vindo de volta.</h2><p>Informe seus dados para acessar o portal.</p>
-          {loginError && <div className="alert alert-error" role="alert">{loginError}</div>}
+          {loginNotice && <div className="alert alert-success" role="status">{loginNotice}</div>}{loginError && <div className="alert alert-error" role="alert">{loginError}</div>}
           <label>Identificador da instituição<input required value={login.institutionSlug} onChange={(e) => setLogin({ ...login, institutionSlug: e.target.value })} placeholder="ex.: instituto-vocare" autoComplete="organization" /></label>
           <label>E-mail<input required type="email" value={login.email} onChange={(e) => setLogin({ ...login, email: e.target.value })} placeholder="seuemail@exemplo.com" autoComplete="username" /></label>
           <label>Senha<input required type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} placeholder="Sua senha" autoComplete="current-password" /></label>
