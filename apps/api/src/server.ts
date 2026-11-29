@@ -782,12 +782,12 @@ async function extractKnowledgeText(file: Express.Multer.File) {
   let extracted = "";
   if (extension === "pdf") {
     if (file.buffer.subarray(0, 5).toString() !== "%PDF-") throw new Error("INVALID_FILE_CONTENT");
-    const parsed = await pdfParse(file.buffer);
-    extracted = parsed.text;
+    try { const parsed = await pdfParse(file.buffer); extracted = parsed.text; }
+    catch { throw new Error("EXTRACTION_FAILED"); }
   } else if (extension === "docx") {
     if (file.buffer.subarray(0, 2).toString() !== "PK") throw new Error("INVALID_FILE_CONTENT");
-    const parsed = await mammoth.extractRawText({ buffer: file.buffer });
-    extracted = parsed.value;
+    try { const parsed = await mammoth.extractRawText({ buffer: file.buffer }); extracted = parsed.value; }
+    catch { throw new Error("EXTRACTION_FAILED"); }
   } else if (extension === "txt" || extension === "md") {
     extracted = file.buffer.toString("utf8");
   } else {
@@ -911,6 +911,7 @@ app.post("/api/knowledge/classes/:classId/documents", authenticate, requireRoles
     if (error instanceof Error && error.message === "INVALID_FILE_CONTENT") { res.status(415).json({ error: "O conteúdo do arquivo não corresponde ao formato informado." }); return; }
     if (error instanceof Error && error.message === "UNSUPPORTED_FILE_TYPE") { res.status(415).json({ error: "Formato de arquivo não suportado." }); return; }
     if (error instanceof Error && error.message === "INSUFFICIENT_TEXT") { res.status(422).json({ error: "Não foi possível extrair texto suficiente. Verifique se o PDF não é apenas uma digitalização de imagens." }); return; }
+    if (error instanceof Error && error.message === "EXTRACTION_FAILED") { res.status(422).json({ error: "O arquivo não pôde ser interpretado. Verifique se não está corrompido ou protegido por senha." }); return; }
     if (error instanceof Error && error.message === "EXTRACTED_TEXT_TOO_LARGE") { res.status(413).json({ error: "O texto extraído ultrapassa o limite de 500 mil caracteres." }); return; }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { res.status(409).json({ error: "Este mesmo arquivo já foi adicionado à biblioteca desta turma." }); return; }
     next(error);
