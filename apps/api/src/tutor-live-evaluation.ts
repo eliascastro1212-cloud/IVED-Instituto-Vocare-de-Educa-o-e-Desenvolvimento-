@@ -49,7 +49,7 @@ export type LiveTutorReport = {
 };
 
 export function extractTutorSources(context: string): TutorSource[] {
-  const pattern = /FONTE:\s*(.*?)\s*\\?\(([^)]*)\\?\),\s*trecho\s+(\\d+)\s+\\?\[chunk\s+([^\\]]+)\\?\]/g;
+  const pattern = /FONTE:\s*(.*?)\s*\(([^)]*)\),\s*trecho\s+(\d+)\s+\[chunk\s+([^\]]+)\]/g;
   const sources: TutorSource[] = [];
   for (const match of context.matchAll(pattern)) {
     sources.push({ title: match[1].trim(), passage: Number(match[3]), chunkId: match[4].trim() });
@@ -58,14 +58,14 @@ export function extractTutorSources(context: string): TutorSource[] {
 }
 
 export function findTutorCitations(answer: string): string[] {
-  return [...answer.matchAll(/\\[Fonte:\s*([^,\\]]+),\s*trecho\s+(\\d+)\\]/gi)]
+  return [...answer.matchAll(/\[Fonte:\s*([^,\]]+),\s*trecho\s+(\d+)\]/gi)]
     .map((match) => match[1].trim() + "#" + match[2]);
 }
 
 export function validateTutorCitations(answer: string, sources: TutorSource[]): { citations: string[]; valid: boolean } {
   const citations = findTutorCitations(answer);
   if (!citations.length) return { citations, valid: sources.length === 0 };
-  const available = new Set(sources.map((source) => source.title.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + source.passage));
+  const available = new Set(sources.map((source) => source.title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + source.passage));
   const valid = citations.every((citation) => {
     const [title, passage] = citation.split("#");
     return available.has(title.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + passage);
