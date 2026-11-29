@@ -270,13 +270,14 @@ app.post("/api/admin/users", authenticate, requireRoles(UserRole.ADMIN, UserRole
 
 app.patch("/api/admin/users/:userId/status", authenticate, requireRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN), adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
+    const userId = String(req.params.userId);
     const parsed = z.object({ status: z.enum(["ACTIVE", "SUSPENDED", "DISABLED"]) }).safeParse(req.body);
-    if (!parsed.success || req.params.userId === req.authUser!.id) {
+    if (!parsed.success || userId === req.authUser!.id) {
       res.status(400).json({ error: "Situação inválida ou operação não permitida para o próprio usuário." });
       return;
     }
     const target = await prisma.user.findFirst({
-      where: { id: req.params.userId, institutionId: req.authUser!.institutionId },
+      where: { id: userId, institutionId: req.authUser!.institutionId },
     });
     if (!target || target.status === UserStatus.INVITED || target.role === UserRole.ADMIN || target.role === UserRole.SUPER_ADMIN) {
       res.status(404).json({ error: "Usuário não encontrado ou fora do escopo de gerenciamento." });
