@@ -68,7 +68,7 @@ export function validateTutorCitations(answer: string, sources: TutorSource[]): 
   const available = new Set(sources.map((source) => source.title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + source.passage));
   const valid = citations.every((citation) => {
     const [title, passage] = citation.split("#");
-    return available.has(title.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + passage);
+    return available.has(title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR") + "#" + passage);
   });
   return { citations, valid };
 }
