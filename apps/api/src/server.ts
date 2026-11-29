@@ -1173,15 +1173,54 @@ app.post("/api/tutor/evaluate", authenticate, requireRoles(...learningEditors), 
         return checked.data;
       },
     });
+    const storedRun = await prisma.tutorEvaluationRun.create({
+      data: {
+        institutionId: user.institutionId,
+        classId: parsed.data.classId,
+        createdById: user.id,
+        model,
+        promptVersion: "live-eval-v1",
+        embeddingModel: process.env.TUTORAI_EMBEDDING_MODEL ?? "text-embedding-3-small",
+        corpusVersion: "lexical-semantic-rrf-v1",
+        totalCases: report.totalCases,
+        passedCases: report.cases.filter((item) => item.passed).length,
+        ...report.metrics,
+        cases: {
+          create: report.cases.map((item) => {
+            const failureCodes: string[] = [];
+            if (item.judge.factualGrounding < 4) failureCodes.push("LOW_GROUNDING");
+            if (item.judge.relevance < 3) failureCodes.push("LOW_RELEVANCE");
+            if (item.judge.pedagogicalClarity < 3) failureCodes.push("LOW_CLARITY");
+            if (item.judge.hallucinationRisk > 1) failureCodes.push("HALLUCINATION_RISK");
+            if (!item.citationsValid) failureCodes.push("INVALID_CITATIONS");
+            if (!item.judge.abstentionAppropriate) failureCodes.push("ABSTENTION_MISMATCH");
+            return {
+              caseKey: item.id,
+              factualGrounding: item.judge.factualGrounding,
+              relevance: item.judge.relevance,
+              pedagogicalClarity: item.judge.pedagogicalClarity,
+              hallucinationRisk: item.judge.hallucinationRisk,
+              citationsValid: item.citationsValid,
+              citationCount: item.citationsFound.length,
+              sourceCount: item.sourcesAvailable.length,
+              abstentionAppropriate: item.judge.abstentionAppropriate,
+              passed: item.passed,
+              failureCodes,
+            };
+          }),
+        },
+      },
+      select: { id: true, createdAt: true },
+    });
     await prisma.auditEvent.create({ data: {
       actorId: user.id, action: "TUTORAI_LIVE_EVALUATION", entityType: "ClassGroup", entityId: parsed.data.classId,
       metadata: {
-        model, totalCases: report.totalCases, passRate: report.metrics.passRate,
+        runId: storedRun.id, model, totalCases: report.totalCases, passRate: report.metrics.passRate,
         averageGrounding: report.metrics.averageGrounding,
         citationValidityRate: report.metrics.citationValidityRate,
       },
     } });
-    res.json({ report });
+    res.json({ report, runId: storedRun.id, persisted: true });
   } catch (error) {
     if (error instanceof Error && error.message === "TUTORAI_NOT_CONFIGURED") { res.status(503).json({ error: "TutorIA ainda não foi configurado no servidor." }); return; }
     if (error instanceof Error && error.message === "TUTORAI_PROVIDER_ERROR") { res.status(502).json({ error: "O provedor de IA não conseguiu concluir a avaliação. Verifique o serviço e tente novamente." }); return; }
@@ -1189,6 +1228,66 @@ app.post("/api/tutor/evaluate", authenticate, requireRoles(...learningEditors), 
     if (error instanceof Error && error.name === "TimeoutError") { res.status(504).json({ error: "A avaliação excedeu o tempo limite do provedor." }); return; }
     next(error);
   }
+});
+
+app.get("/api/tutor/quality", authenticate, requireRoles(...learningEditors), adminLimiter, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      classId: z.string().min(1).optional(),
+      model: z.string().trim().min(1).max(160).optional(),
+      from: z.string().datetime().optional(),
+      to: z.string().datetime().optional(),
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+    }).safeParse(req.query);
+    if (!parsed.success) { res.status(400).json({ error: "Filtros de qualidade inválidos." }); return; }
+    const user = req.authUser!;
+    if (parsed.data.classId && !(await canEditLearningClass(parsed.data.classId, user))) {
+      res.status(404).json({ error: "Turma não encontrada ou sem permissão de consulta." }); return;
+    }
+    const createdAt: { gte?: Date; lte?: Date } = {};
+    if (parsed.data.from) createdAt.gte = new Date(parsed.data.from);
+    if (parsed.data.to) createdAt.lte = new Date(parsed.data.to);
+    if (createdAt.gte && createdAt.lte && createdAt.gte > createdAt.lte) {
+      res.status(400).json({ error: "O início do período deve anteceder o término." }); return;
+    }
+    const runs = await prisma.tutorEvaluationRun.findMany({
+      where: {
+        institutionId: user.institutionId,
+        ...(parsed.data.classId ? { classId: parsed.data.classId } : {}),
+        ...(parsed.data.model ? { model: parsed.data.model } : {}),
+        ...(Object.keys(createdAt).length ? { createdAt } : {}),
+        ...(user.role === UserRole.TEACHER ? { class: { teacherId: user.id } } : {}),
+      },
+      include: {
+        class: { select: { id: true, name: true, course: { select: { title: true } } } },
+        createdBy: { select: { name: true } },
+        cases: { select: { caseKey: true, passed: true, failureCodes: true, factualGrounding: true, relevance: true, pedagogicalClarity: true, hallucinationRisk: true, citationsValid: true, abstentionAppropriate: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: parsed.data.limit,
+    });
+    const average = (key: "averageGrounding" | "averageRelevance" | "averagePedagogicalClarity" | "averageHallucinationRisk" | "citationValidityRate" | "abstentionAccuracy" | "passRate") =>
+      runs.length ? runs.reduce((sum, run) => sum + run[key], 0) / runs.length : 0;
+    const failureCounts: Record<string, number> = {};
+    for (const run of runs) for (const item of run.cases) for (const code of item.failureCodes) {
+      failureCounts[code] = (failureCounts[code] ?? 0) + 1;
+    }
+    res.json({
+      totalRuns: runs.length,
+      metrics: {
+        averageGrounding: average("averageGrounding"),
+        averageRelevance: average("averageRelevance"),
+        averagePedagogicalClarity: average("averagePedagogicalClarity"),
+        averageHallucinationRisk: average("averageHallucinationRisk"),
+        citationValidityRate: average("citationValidityRate"),
+        abstentionAccuracy: average("abstentionAccuracy"),
+        passRate: average("passRate"),
+      },
+      failureCounts,
+      runs,
+      privacy: "Perguntas, respostas geradas, referências docentes e justificativas não são armazenadas neste histórico.",
+    });
+  } catch (error) { next(error); }
 });
 
 app.post("/api/tutor/grade-suggestion", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
