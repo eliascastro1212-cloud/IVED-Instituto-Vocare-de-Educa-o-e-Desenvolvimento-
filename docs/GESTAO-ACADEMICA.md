@@ -127,7 +127,7 @@ O servidor valida instituição, matrícula ativa, professor responsável, prazo
 O TutorIA integra o ambiente de aprendizagem em dois fluxos:
 
 - **Tutoria do aluno:** conversa contextualizada com o conteúdo da turma, nos modos Estudo, Treino e Revisão. O modo Treino privilegia dicas progressivas sem revelar imediatamente a resposta; o modo Estudo explica conceitos e verifica a compreensão.
-- **Assistente do professor:** gera rascunhos de avaliações por dificuldade e formato, com objetivos de aprendizagem, questões, alternativas, gabarito comentado, resposta esperada, rubrica e referência ao material-base.
+- **Assistente do professor:** gera rascunhos de avaliações por dificuldade e formato, com objetivos de aprendizagem, questões, alternativas, gabarito comentado, resposta esperada, rubrica e referência ao material-base. O rascunho pode ser importado diretamente no criador de avaliações, onde permanece editável até o professor salvar.\n- **Correção assistida:** analisa respostas curtas e dissertativas, sugere pontuação proporcional ao valor da questão e feedback com pontos fortes, aspectos a desenvolver e referência ao conteúdo. A decisão final continua sendo do professor.
 
 ### Princípios pedagógicos e de segurança
 
@@ -144,7 +144,7 @@ O TutorIA integra o ambiente de aprendizagem em dois fluxos:
 | Método | Endpoint | Finalidade |
 |---|---|---|
 | POST | `/api/tutor/chat` | Conversa pedagógica contextualizada com o material da turma |
-| POST | `/api/tutor/assessment-draft` | Gera rascunho estruturado de avaliação para professor/gestão autorizada |
+| POST | `/api/tutor/assessment-draft` | Gera rascunho estruturado de avaliação para professor/gestão autorizada |\n| POST | `/api/tutor/grade-suggestion` | Sugere nota e feedback para resposta discursiva, sujeitos à revisão docente |
 
 ### Configuração do provedor
 
@@ -158,4 +158,4 @@ Sem a chave, os endpoints respondem com indisponibilidade controlada; o portal n
 
 ### Limites desta versão
 
-O TutorIA ainda não ingere diretamente arquivos PDF/DOC nem transcreve vídeos. A base utilizada é o texto, resumo, conteúdo e links cadastrados nas aulas; links externos não são baixados nem interpretados automaticamente. A geração entrega um rascunho JSON para revisão docente, sem gravação direta no banco de avaliações. Ainda são recomendados testes automatizados, política de retenção/consentimento e controles de orçamento por instituição.
+O TutorIA ainda não ingere diretamente arquivos PDF/DOC nem transcreve vídeos. A base utilizada é o texto, resumo, conteúdo e links cadastrados nas aulas; links externos não são baixados nem interpretados automaticamente. A geração entrega um rascunho importável no criador de avaliações, mas não o salva nem publica automaticamente. A correção assistida também é uma sugestão: o professor revisa e confirma a nota e o feedback antes de gravar. Ainda são recomendados testes automatizados, política de retenção/consentimento e controles de orçamento por instituição.
