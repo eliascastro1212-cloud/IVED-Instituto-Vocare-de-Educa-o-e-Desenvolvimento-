@@ -402,9 +402,10 @@ app.post("/api/academic/courses/:courseId/subjects", authenticate, academicAcces
     const parsed = z.object({ title: z.string().trim().min(2).max(160), description: z.string().trim().max(3000).nullable().optional(), position: z.number().int().min(0).max(1000).optional() }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: "Informe o nome da disciplina e dados válidos." }); return; }
     const course = await prisma.course.findFirst({ where: { id: courseId, institutionId: req.authUser!.institutionId } });
-    if (!course) { res.status(404).json({ error: "Curso não encontrado." }); return; }
+    if (!course || course.status === CourseStatus.ARCHIVED) { res.status(404).json({ error: "Curso não encontrado ou arquivado." }); return; }
     const subject = await prisma.$transaction(async (tx) => {
-      const created = await tx.subject.create({ data: { courseId, title: parsed.data.title, description: parsed.data.description || null, position: parsed.data.position ?? 0 } });
+      const lastPosition = await tx.subject.aggregate({ where: { courseId }, _max: { position: true } });
+      const created = await tx.subject.create({ data: { courseId, title: parsed.data.title, description: parsed.data.description || null, position: parsed.data.position ?? ((lastPosition._max.position ?? -1) + 1) } });
       await auditAcademic(tx, req.authUser!.id, "SUBJECT_CREATED", "Subject", created.id, { courseId, title: created.title });
       return created;
     });
