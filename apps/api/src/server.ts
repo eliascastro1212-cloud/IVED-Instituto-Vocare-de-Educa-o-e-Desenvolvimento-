@@ -9,6 +9,7 @@ import argon2 from "argon2";
 import multer from "multer";
 import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
+import { embedTexts } from "./knowledge-embeddings.js";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -418,7 +419,6 @@ app.post("/api/academic/courses/:courseId/subjects", authenticate, academicAcces
     next(error);
   }
 });
-
 app.patch("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
     const subjectId = String(req.params.subjectId);
@@ -807,18 +807,33 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
   });
   if (!chunks.length) return "";
   const stopWords = new Set(["para", "como", "mais", "menos", "sobre", "qual", "quais", "quando", "onde", "porque", "isso", "essa", "este", "esta", "dos", "das", "com", "sem", "uma", "uns", "the", "and", "that", "this", "from", "what"]);
-  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
-  const ranked = chunks.map((chunk) => {
-    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
+  const lexical = chunks.map((chunk) => {
+    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
     let score = 0;
-    for (const term of terms) {
-      const occurrences = normalized.split(term).length - 1;
-      if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1);
-    }
+    for (const term of terms) { const occurrences = normalized.split(term).length - 1; if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1); }
     return { chunk, score };
   }).sort((a, b) => b.score - a.score || b.chunk.position - a.chunk.position);
-  const relevant = terms.length && ranked.some((item) => item.score > 0) ? ranked.filter((item) => item.score > 0).slice(0, 12) : ranked.slice(0, 6);
-  return relevant.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + "\n" + chunk.content).join("\n\n---\n\n");
+  const lexicalRank = new Map(lexical.filter((item) => item.score > 0).map((item, index) => [item.chunk.id, index + 1]));
+  let semanticRank = new Map<string, number>();
+  if (query.trim() && process.env.TUTORAI_API_KEY) {
+    try {
+      const queryEmbedding = (await embedTexts([query])).embeddings[0];
+      const vectorLiteral = JSON.stringify(queryEmbedding);
+      const semanticRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+        "SELECT kc.\\"id\\" FROM \\"KnowledgeChunk\\" kc INNER JOIN \\"KnowledgeDocument\\" kd ON kd.\\"id\\" = kc.\\"documentId\\" WHERE kd.\\"institutionId\\" = $1 AND kd.\\"classId\\" = $2 AND kd.\\"status\\" = $5 AND ($3::boolean OR kd.\\"isPublished\\" = TRUE) AND kc.\\"embedding\\" IS NOT NULL ORDER BY kc.\\"embedding\\" <=> $4::vector LIMIT 12",
+        institutionId, classId, includeDrafts, vectorLiteral, "READY",
+      );
+      semanticRank = new Map(semanticRows.map((row, index) => [row.id, index + 1]));
+    } catch (error) { console.warn("TutorIA semantic retrieval unavailable; using lexical fallback:", error instanceof Error ? error.message : "unknown error"); }
+  }
+  const candidates = chunks.map((chunk) => {
+    const lRank = lexicalRank.get(chunk.id); const sRank = semanticRank.get(chunk.id);
+    const reciprocalRank = (lRank ? 1 / (60 + lRank) : 0) + (sRank ? 1 / (60 + sRank) : 0);
+    return { chunk, reciprocalRank, lexicalScore: lexical.find((item) => item.chunk.id === chunk.id)?.score ?? 0 };
+  }).filter((item) => item.reciprocalRank > 0 || item.lexicalScore > 0);
+  const selected = candidates.length ? candidates.sort((a, b) => b.reciprocalRank - a.reciprocalRank || b.lexicalScore - a.lexicalScore).slice(0, 12) : lexical.slice(0, 6).map((item) => ({ chunk: item.chunk }));
+  return selected.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + " [chunk " + chunk.id + "]\\n" + chunk.content).join("\\n\\n---\\n\\n");
 }
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
@@ -837,8 +852,7 @@ async function getTutorClassContext(classId: string, institutionId: string, incl
             include: { materials: { select: { title: true, url: true, type: true } } },
           },
         },
-      },
-    },
+      },    },
   });
   if (!group) return null;
   const lessonMaterial = group.learningUnits.flatMap((unit) => [
@@ -905,8 +919,17 @@ app.post("/api/knowledge/classes/:classId/documents", authenticate, requireRoles
       },
       select: { id: true, title: true, originalName: true, sizeBytes: true, isPublished: true, createdAt: true, _count: { select: { chunks: true } } },
     });
-    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_DOCUMENT_UPLOADED", entityType: "KnowledgeDocument", entityId: document.id, metadata: { classId, sizeBytes: file.size, chunks: chunks.length, extension } } });
-    res.status(201).json({ document, message: "Material processado e indexado. Publique-o para disponibilizá-lo ao TutorIA dos alunos." });
+    let embeddedChunks = 0;
+    try {
+      const storedChunks = await prisma.knowledgeChunk.findMany({ where: { documentId: document.id }, select: { id: true, content: true }, orderBy: { position: "asc" } });
+      const embedded = await embedTexts(storedChunks.map((chunk) => chunk.content));
+      for (let index = 0; index < storedChunks.length; index++) {
+        await prisma.$executeRawUnsafe("UPDATE \\"KnowledgeChunk\\" SET \\"embedding\\" = $1::vector, \\"embeddingModel\\" = $2 WHERE \\"id\\" = $3", JSON.stringify(embedded.embeddings[index]), embedded.model, storedChunks[index].id);
+        embeddedChunks++;
+      }
+    } catch (embeddingError) { console.warn("TutorIA embeddings were not generated; document remains searchable lexically:", embeddingError instanceof Error ? embeddingError.message : "unknown error"); }
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_DOCUMENT_UPLOADED", entityType: "KnowledgeDocument", entityId: document.id, metadata: { classId, sizeBytes: file.size, chunks: chunks.length, embeddedChunks, extension } } });
+    res.status(201).json({ document, embeddingStatus: embeddedChunks === chunks.length ? "READY" : "LEXICAL_FALLBACK", message: embeddedChunks === chunks.length ? "Material processado e indexado semanticamente. Publique-o para disponibilizá-lo ao TutorIA dos alunos." : "Material processado. A busca lexical está disponível; embeddings não foram concluídos." });
   } catch (error) {
     if (error instanceof Error && error.message === "INVALID_FILE_CONTENT") { res.status(415).json({ error: "O conteúdo do arquivo não corresponde ao formato informado." }); return; }
     if (error instanceof Error && error.message === "UNSUPPORTED_FILE_TYPE") { res.status(415).json({ error: "Formato de arquivo não suportado." }); return; }
