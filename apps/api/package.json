@@ -10,7 +10,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:bootstrap": "tsx src/scripts/provision.ts"
+    "db:bootstrap": "tsx src/scripts/provision.ts",
+    "test": "tsx --test src/knowledge-retrieval.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
