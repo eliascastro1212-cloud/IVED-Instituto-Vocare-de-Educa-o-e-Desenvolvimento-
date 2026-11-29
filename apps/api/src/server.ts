@@ -783,7 +783,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         const hasPending = assessmentGrades.some((item) => item.status !== SubmissionStatus.GRADED);
         const status = resolveAcademicStatus({ average, assessmentCount: assessmentGrades.length, hasPending, passingAverage, recoveryMinimum });
         const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
-        const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
+        const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 10000) / 100 : 0;
         const allAssessmentsGraded = assessmentGrades.every((item) => item.status === SubmissionStatus.GRADED);
         const eligibleForCertificate = isEligibleForCertificate({ completionPercent: progressPercent, requiredPercent: completionRequiredPercent, assessmentCount: group.assessments.length, average, passingAverage, allAssessmentsGraded });
         return {
