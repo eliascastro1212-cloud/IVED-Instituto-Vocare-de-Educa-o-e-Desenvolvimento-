@@ -161,3 +161,46 @@ Sem a chave, os endpoints respondem com indisponibilidade controlada; o portal n
 ### Limites desta versão
 
 O TutorIA ainda não ingere diretamente arquivos PDF/DOC nem transcreve vídeos. A base utilizada é o texto, resumo, conteúdo e links cadastrados nas aulas; links externos não são baixados nem interpretados automaticamente. A geração entrega um rascunho importável no criador de avaliações, mas não o salva nem publica automaticamente. A correção assistida também é uma sugestão: o professor revisa e confirma a nota e o feedback antes de gravar. Ainda são recomendados testes automatizados, política de retenção/consentimento e controles de orçamento por instituição.
+
+
+## Base de Conhecimento do TutorIA
+
+A biblioteca didática é vinculada a cada turma e respeita o isolamento por instituição e matrícula.
+
+### Fluxo de ingestão
+
+- Upload autenticado de PDF, DOCX, TXT e Markdown, com limite de 15 MB por arquivo.
+- Extração de texto em memória usando parser específico para PDF e DOCX.
+- Normalização do texto e divisão em trechos de aproximadamente 1.200 caracteres, com sobreposição para preservar continuidade.
+- Persistência do texto extraído, metadados, hash SHA-256 e trechos indexados no PostgreSQL.
+- Detecção de duplicidade do mesmo arquivo na turma.
+- O arquivo binário original não é mantido nesta versão.
+
+### Publicação e permissões
+
+- ADMIN, SUPER_ADMIN, SECRETARY, COORDINATOR e o professor responsável podem administrar a biblioteca da turma, conforme as permissões do ambiente de aprendizagem.
+- O aluno consulta somente documentos com status pronto e publicados, e apenas se possuir matrícula ativa na turma.
+- Documentos começam como rascunho. Publicar ou retirar publicação não altera o conteúdo armazenado.
+- Exclusão do documento remove seus trechos relacionados por cascata.
+- Upload, publicação e exclusão geram eventos de auditoria.
+
+### Recuperação contextualizada
+
+O TutorIA seleciona trechos da biblioteca relacionados à pergunta, ao tema da avaliação ou à resposta discursiva. A recuperação desta versão usa correspondência lexical e frequência de termos, com seleção de trechos mais relevantes e fallback para os materiais recentes quando não há correspondência lexical suficiente. Os trechos recuperados são combinados com o conteúdo das aulas e enviados ao provedor de IA como contexto de referência.
+
+### Endpoints da biblioteca
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/knowledge/classes/:classId/documents` | Lista documentos visíveis na biblioteca da turma |
+| POST | `/api/knowledge/classes/:classId/documents` | Envia, extrai e indexa material didático |
+| PATCH | `/api/knowledge/documents/:documentId/publish` | Publica ou retira publicação |
+| DELETE | `/api/knowledge/documents/:documentId` | Exclui documento e trechos |
+
+### Limitações e evolução
+
+- PDF composto somente por imagens não passa por OCR; o sistema informa quando não consegue extrair texto suficiente.
+- Arquivos DOC legados, PPT/PPTX, imagens e vídeos ainda não são aceitos nesta etapa.
+- A busca é lexical, não vetorial. Embeddings, busca semântica, OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono são evoluções recomendadas.
+- O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta.
+- A migração `20261128230000_tutor_knowledge_base` deve ser aplicada no banco antes de usar os endpoints.
