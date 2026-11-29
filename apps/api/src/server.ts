@@ -9,7 +9,7 @@ import argon2 from "argon2";
 import multer from "multer";
 import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
-import { embedTexts } from "./knowledge-embeddings.js";
+import { embedTexts, embeddingModel } from "./knowledge-embeddings.js";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -819,8 +819,8 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
       const queryEmbedding = (await embedTexts([query])).embeddings[0];
       const vectorLiteral = JSON.stringify(queryEmbedding);
       const semanticRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
-        institutionId, classId, includeDrafts, vectorLiteral, "READY",
+        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL AND kc."embeddingModel" = $6 ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
+        institutionId, classId, includeDrafts, vectorLiteral, "READY", embeddingModel(),
       );
       const semanticIds = semanticRows.map((row) => row.id);
       const existingIds = new Set(chunks.map((chunk) => chunk.id));
@@ -906,8 +906,8 @@ app.post("/api/knowledge/classes/:classId/reindex", authenticate, requireRoles(.
     const classId = String(req.params.classId);
     if (!(await canEditLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão." }); return; }
     const missing = await prisma.$queryRawUnsafe<Array<{ id: string; content: string }>>(
-      'SELECT kc."id", kc."content" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND kc."embedding" IS NULL ORDER BY kd."createdAt" ASC, kc."position" ASC LIMIT $4',
-      req.authUser!.institutionId, classId, "READY", 500,
+      'SELECT kc."id", kc."content" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND (kc."embedding" IS NULL OR kc."embeddingModel" IS DISTINCT FROM $4) ORDER BY kd."createdAt" ASC, kc."position" ASC LIMIT $5',
+      req.authUser!.institutionId, classId, "READY", embeddingModel(), 500,
     );
     if (!missing.length) { res.json({ indexed: 0, remaining: 0, message: "Todos os trechos já possuem embeddings." }); return; }
     const embedded = await embedTexts(missing.map((chunk) => chunk.content));
@@ -915,8 +915,8 @@ app.post("/api/knowledge/classes/:classId/reindex", authenticate, requireRoles(.
       await prisma.$executeRawUnsafe('UPDATE "KnowledgeChunk" SET "embedding" = $1::vector, "embeddingModel" = $2 WHERE "id" = $3', JSON.stringify(embedded.embeddings[index]), embedded.model, missing[index].id);
     }
     const remaining = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
-      'SELECT COUNT(*)::bigint AS "count" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND kc."embedding" IS NULL',
-      req.authUser!.institutionId, classId, "READY",
+      'SELECT COUNT(*)::bigint AS "count" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND (kc."embedding" IS NULL OR kc."embeddingModel" IS DISTINCT FROM $4)',
+      req.authUser!.institutionId, classId, "READY", embeddingModel(),
     );
     await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_CLASS_REINDEXED", entityType: "ClassGroup", entityId: classId, metadata: { indexed: missing.length, remaining: Number(remaining[0]?.count ?? 0) } } });
     res.json({ indexed: missing.length, remaining: Number(remaining[0]?.count ?? 0), message: "Indexação semântica processada." });
