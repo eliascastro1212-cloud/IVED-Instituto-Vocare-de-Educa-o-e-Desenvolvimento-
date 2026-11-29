@@ -719,6 +719,173 @@ app.patch("/api/learning/submissions/:submissionId/grade",authenticate,requireRo
 
 
 
+
+/* Academic performance, learning progress and course certificates. */
+app.get("/api/academic/performance", authenticate, requireRoles(...learningEditors, UserRole.STUDENT), adminLimiter, async (req, res, next) => {
+  try {
+    const query = z.object({ classId: z.string().min(1).optional() }).safeParse(req.query);
+    if (!query.success) { res.status(400).json({ error: "Filtro de turma inválido." }); return; }
+    const user = req.authUser!;
+    const classWhere: Prisma.ClassGroupWhereInput = {
+      institutionId: user.institutionId,
+      ...(query.data.classId ? { id: query.data.classId } : {}),
+      ...(user.role === UserRole.TEACHER ? { teacherId: user.id } : {}),
+      ...(user.role === UserRole.STUDENT ? { enrollments: { some: { studentId: user.id, status: EnrollmentStatus.ACTIVE } } } : {}),
+    };
+    const groups = await prisma.classGroup.findMany({
+      where: classWhere,
+      include: {
+        course: { select: { title: true } },
+        subject: { select: { title: true } },
+        academicSettings: true,
+        enrollments: {
+          where: user.role === UserRole.STUDENT ? { studentId: user.id, status: EnrollmentStatus.ACTIVE } : { status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } },
+          include: {
+            student: { select: { id: true, name: true, email: true } },
+            certificate: true,
+          },
+        },
+        learningUnits: {
+          where: { isPublished: true },
+          include: { lessons: { where: { isPublished: true }, select: { id: true, title: true, unitId: true, progress: { where: { studentId: user.role === UserRole.STUDENT ? user.id : "__none__" }, select: { studentId: true, completedAt: true } } } } },
+        },
+        assessments: {
+          where: { isPublished: true },
+          include: {
+            submissions: {
+              where: { status: SubmissionStatus.GRADED, ...(user.role === UserRole.STUDENT ? { studentId: user.id } : {}) },
+              orderBy: [{ attempt: "desc" }],
+              include: { student: { select: { id: true, name: true } } },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+      orderBy: { name: "asc" },
+      take: 200,
+    });
+    const result = groups.map((group) => {
+      const passingAverage = group.academicSettings?.passingAverage ?? 7;
+      const recoveryMinimum = group.academicSettings?.recoveryMinimum ?? 4;
+      const completionRequiredPercent = group.academicSettings?.completionRequiredPercent ?? 100;
+      const publishedLessons = group.learningUnits.flatMap((unit) => unit.lessons);
+      const publishedLessonCount = publishedLessons.length;
+      const students = group.enrollments.map((enrollment) => {
+        const assessmentGrades = group.assessments.map((assessment) => {
+          const submission = assessment.submissions.find((item) => item.studentId === enrollment.studentId);
+          const grade = submission?.score == null ? null : Math.round((submission.score / assessment.totalPoints) * 1000) / 100;
+          return { assessmentId: assessment.id, title: assessment.title, totalPoints: assessment.totalPoints, weight: assessment.weight, score: submission?.score ?? null, grade, status: submission ? "GRADED" : "PENDING", submittedAt: submission?.submittedAt ?? null, gradedAt: submission?.gradedAt ?? null, feedback: submission?.feedback ?? null };
+        });
+        const graded = assessmentGrades.filter((item) => item.grade !== null);
+        const totalWeight = graded.reduce((sum, item) => sum + item.weight, 0);
+        const average = totalWeight ? Math.round(graded.reduce((sum, item) => sum + (item.grade! * item.weight), 0) / totalWeight * 100) / 100 : null;
+        const hasPending = assessmentGrades.some((item) => item.status === "PENDING");
+        const status = average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
+        const completedLessons = user.role === UserRole.STUDENT
+          ? publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length
+          : 0;
+        const progressPercent = user.role === UserRole.STUDENT
+          ? (publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0)
+          : null;
+        const allAssessmentsGraded = assessmentGrades.every((item) => item.status === "GRADED");
+        const academicApproved = group.assessments.length === 0 || (average !== null && average >= passingAverage && allAssessmentsGraded);
+        const eligibleForCertificate = (progressPercent ?? 0) >= completionRequiredPercent && academicApproved;
+        return {
+          enrollmentId: enrollment.id, student: enrollment.student, enrollmentStatus: enrollment.status,
+          average, status, passingAverage, recoveryMinimum, assessmentGrades,
+          completedLessons: user.role === UserRole.STUDENT ? completedLessons : null,
+          totalLessons: publishedLessonCount, progressPercent,
+          certificate: enrollment.certificate,
+          eligibleForCertificate,
+        };
+      });
+      const classGrades = students.filter((student) => student.average !== null);
+      return {
+        classId: group.id, className: group.name, courseTitle: group.course.title, subjectTitle: group.subject?.title ?? null,
+        settings: { passingAverage, recoveryMinimum, completionRequiredPercent },
+        assessmentCount: group.assessments.length, publishedLessonCount,
+        indicators: {
+          students: students.length,
+          approved: students.filter((student) => student.status === "APPROVED").length,
+          recovery: students.filter((student) => student.status === "RECOVERY").length,
+          failed: students.filter((student) => student.status === "FAILED").length,
+          awaitingGrades: students.filter((student) => student.status === "AWAITING_GRADES" || student.status === "IN_PROGRESS").length,
+          classAverage: classGrades.length ? Math.round(classGrades.reduce((sum, student) => sum + student.average!, 0) / classGrades.length * 100) / 100 : null,
+          completionAverage: user.role === UserRole.STUDENT ? students[0]?.progressPercent ?? 0 : null,
+        },
+        students,
+      };
+    });
+    res.json({ classes: result });
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/academic/classes/:classId/settings", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    if (!(await canEditLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão." }); return; }
+    const parsed = z.object({
+      passingAverage: z.number().min(0).max(10),
+      recoveryMinimum: z.number().min(0).max(10),
+      completionRequiredPercent: z.number().int().min(1).max(100),
+    }).refine((value) => value.recoveryMinimum <= value.passingAverage, { message: "A nota mínima de recuperação não pode superar a média de aprovação." }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Regras acadêmicas inválidas. Verifique médias e percentual de conclusão." }); return; }
+    const settings = await prisma.classAcademicSettings.upsert({ where: { classId }, create: { classId, ...parsed.data }, update: parsed.data });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "ACADEMIC_SETTINGS_UPDATED", entityType: "ClassGroup", entityId: classId, metadata: parsed.data } });
+    res.json({ settings });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/learning/lessons/:lessonId/progress", authenticate, requireRoles(UserRole.STUDENT), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, isPublished: true, unit: { isPublished: true, class: { institutionId: req.authUser!.institutionId, enrollments: { some: { studentId: req.authUser!.id, status: EnrollmentStatus.ACTIVE } } } } }, select: { id: true, unit: { select: { classId: true } } } });
+    if (!lesson) { res.status(404).json({ error: "Aula não encontrada ou sem matrícula ativa." }); return; }
+    const progress = await prisma.studentLessonProgress.upsert({ where: { studentId_lessonId: { studentId: req.authUser!.id, lessonId } }, create: { studentId: req.authUser!.id, lessonId }, update: { completedAt: new Date() } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LESSON_COMPLETED", entityType: "Lesson", entityId: lessonId } });
+    res.status(201).json({ progress });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, requireRoles(...learningEditors, UserRole.STUDENT), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const enrollmentId = String(req.params.enrollmentId);
+    const enrollment = await prisma.enrollment.findFirst({
+      where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId, ...(req.authUser!.role === UserRole.TEACHER ? { teacherId: req.authUser!.id } : {}) }, ...(req.authUser!.role === UserRole.STUDENT ? { studentId: req.authUser!.id } : {}) },
+      include: { student: { select: { id: true, name: true } }, class: { include: { course: { select: { title: true } }, academicSettings: true, learningUnits: { where: { isPublished: true }, include: { lessons: { where: { isPublished: true }, select: { id: true } } } }, assessments: { where: { isPublished: true }, include: { submissions: { where: { studentId: undefined, status: SubmissionStatus.GRADED }, orderBy: { attempt: "desc" }, select: { score: true, assessmentId: true } } } } } }, certificate: true },
+    });
+    if (!enrollment || ![EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED].includes(enrollment.status)) { res.status(404).json({ error: "Matrícula ativa não encontrada." }); return; }
+    if (req.authUser!.role === UserRole.TEACHER && !(await canEditLearningClass(enrollment.classId, req.authUser!))) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
+    const classData = enrollment.class;
+    const lessonIds = classData.learningUnits.flatMap((unit) => unit.lessons.map((lesson) => lesson.id));
+    const completed = lessonIds.length ? await prisma.studentLessonProgress.count({ where: { studentId: enrollment.studentId, lessonId: { in: lessonIds } } }) : 0;
+    const completionPercent = lessonIds.length ? completed / lessonIds.length * 100 : 0;
+    const settings = classData.academicSettings;
+    const required = settings?.completionRequiredPercent ?? 100;
+    const passing = settings?.passingAverage ?? 7;
+    const assessments = await prisma.assessment.findMany({ where: { classId: enrollment.classId, institutionId: req.authUser!.institutionId, isPublished: true }, include: { submissions: { where: { studentId: enrollment.studentId, status: SubmissionStatus.GRADED }, orderBy: { attempt: "desc" }, take: 1 } } });
+    const grades = assessments.map((assessment) => ({ assessment, submission: assessment.submissions[0] })).filter((item) => item.submission?.score != null);
+    const weight = grades.reduce((sum, item) => sum + item.assessment.weight, 0);
+    const average = weight ? grades.reduce((sum, item) => sum + (item.submission!.score! / item.assessment.totalPoints * 10) * item.assessment.weight, 0) / weight : null;
+    const allGraded = assessments.every((assessment) => assessment.submissions.length > 0);
+    const approved = assessments.length === 0 || (average !== null && average >= passing && allGraded);
+    if (completionPercent < required || !approved) { res.status(422).json({ error: "Certificado indisponível: conclua a trilha e atenda aos critérios acadêmicos.", completionPercent: Math.round(completionPercent), requiredPercent: required, average, passingAverage: passing }); return; }
+    const certificate = enrollment.certificate ?? await prisma.certificate.create({ data: { enrollmentId, institutionId: req.authUser!.institutionId, classId: enrollment.classId, studentId: enrollment.studentId, studentName: enrollment.student.name, courseTitle: classData.course.title, verificationCode: randomBytes(12).toString("hex").toUpperCase() } });
+    await prisma.enrollment.update({ where: { id: enrollmentId }, data: { status: EnrollmentStatus.COMPLETED, completedAt: enrollment.completedAt ?? new Date() } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "CERTIFICATE_ISSUED", entityType: "Certificate", entityId: certificate.id } });
+    res.status(201).json({ certificate });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/academic/certificates/:verificationCode", async (req, res, next) => {
+  try {
+    const code = String(req.params.verificationCode).toUpperCase();
+    const certificate = await prisma.certificate.findUnique({ where: { verificationCode: code }, select: { studentName: true, courseTitle: true, verificationCode: true, issuedAt: true } });
+    if (!certificate) { res.status(404).json({ error: "Certificado não encontrado." }); return; }
+    res.json({ certificate, valid: true });
+  } catch (error) { next(error); }
+});
+
 // TutorIA — tutoring and teacher-side assessment drafting grounded in class materials.
 const tutorModeSchema = z.enum(["STUDY", "PRACTICE", "EXAM"]);
 const tutorProviderConfig = () => ({
