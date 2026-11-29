@@ -816,10 +816,9 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
       if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1);
     }
     return { chunk, score };
-  }).filter((item) => !terms.length || item.score > 0)
-    .sort((a, b) => b.score - a.score || b.chunk.position - a.chunk.position)
-    .slice(0, terms.length ? 12 : 6);
-  return ranked.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + "\n" + chunk.content).join("\n\n---\n\n");
+  }).sort((a, b) => b.score - a.score || b.chunk.position - a.chunk.position);
+  const relevant = terms.length && ranked.some((item) => item.score > 0) ? ranked.filter((item) => item.score > 0).slice(0, 12) : ranked.slice(0, 6);
+  return relevant.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + "\n" + chunk.content).join("\n\n---\n\n");
 }
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
@@ -1132,6 +1131,11 @@ app.post("/api/tutor/grade-suggestion", authenticate, requireRoles(...learningEd
 });
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof multer.MulterError) {
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    res.status(status).json({ error: error.code === "LIMIT_FILE_SIZE" ? "O arquivo ultrapassa o limite de 15 MB." : "Não foi possível receber o arquivo enviado." });
+    return;
+  }
   console.error("IVED API error:", error);
   res.status(500).json({ error: "Não foi possível concluir a operação." });
 });
