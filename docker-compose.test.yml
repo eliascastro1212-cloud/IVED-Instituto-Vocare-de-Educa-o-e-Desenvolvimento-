@@ -1,0 +1,24 @@
+services:
+  postgres-test:
+    image: pgvector/pgvector:pg16
+    container_name: ived-postgres-test
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ived_test
+      POSTGRES_USER: ived_test
+      POSTGRES_PASSWORD: ${IVED_TEST_POSTGRES_PASSWORD:-ived_test_only_change_me}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - ived_test_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ived_test -d ived_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  ived_test_postgres_data:
+    name: ived_test_postgres_data
