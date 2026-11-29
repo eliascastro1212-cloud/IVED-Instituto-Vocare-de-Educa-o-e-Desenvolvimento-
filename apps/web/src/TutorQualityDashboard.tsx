@@ -97,7 +97,7 @@ export default function TutorQualityDashboard({ classes }: { classes: ClassOptio
     <section className="panel tutor-quality-intro">
       <div><span className="eyebrow">GOVERNANÇA E DESEMPENHO DA IA</span><h2>Inteligência e qualidade do TutorIA</h2>
       <p>Acompanhe avaliações reais, compare resultados e identifique padrões de falha. O painel considera somente execuções registradas após a ativação deste histórico.</p></div>
-      <div className="quality-run-total"><strong>{data?.totalRuns ?? 0}</strong><span>execuções no filtro</span></div>
+      <div className="quality-run-total"><strong>{data?.totalRuns ?? 0}</strong><span>execuções exibidas</span></div>
     </section>
 
     <section className="panel tutor-quality-filters">
