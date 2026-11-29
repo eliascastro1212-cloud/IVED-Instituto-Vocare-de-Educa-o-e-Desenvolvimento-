@@ -410,3 +410,73 @@ Não execute esse cenário apontando para banco de produção: o script cria ins
 - **Homologação visual/manual:** ainda exige abrir o portal em navegador e verificar navegação, estados, responsividade, formulários, acessibilidade e experiência real dos perfis. O script de API não substitui essa etapa.
 
 O job de qualidade executa essas verificações em sequência no banco temporário. Uma execução verde da homologação integrada comprova somente os cenários explicitamente listados; não significa cobertura de todas as funcionalidades, navegadores, dispositivos, integrações externas ou situações excepcionais.
+
+
+## Ambiente local isolado de homologação visual
+
+O repositório disponibiliza uma configuração separada do ambiente de desenvolvimento:
+
+- Compose: `docker-compose.test.yml`.
+- PostgreSQL com pgvector: banco `ived_test`, porta local `55432`, vinculado a `127.0.0.1`.
+- API de homologação: porta `3334`.
+- Portal Vite: `http://localhost:5174`, com proxy para a API na porta `3334`.
+- Variáveis de ambiente modelo: `apps/api/.env.test.example`.
+
+### Preparação no Windows PowerShell
+
+Na raiz do repositório, crie o arquivo local (ignorado pelo Git):
+
+```powershell
+Copy-Item apps/api/.env.test.example apps/api/.env.test
+```
+
+Edite `apps/api/.env.test` e substitua `SESSION_SECRET` e `IVED_TEST_POSTGRES_PASSWORD` por valores aleatórios exclusivos. Defina também uma senha forte para o administrador inicial quando for provisioná-lo. Não reutilize credenciais de produção.
+
+Inicie o banco e aplique as migrações:
+
+```powershell
+npm install
+docker compose --env-file apps/api/.env.test -f docker-compose.test.yml up -d
+npm run db:migrate:test --workspace @ived/api
+npm run db:generate:test --workspace @ived/api
+```
+
+Para criar a instituição e o administrador fictícios, preencha no arquivo local `BOOTSTRAP_INSTITUTION_NAME`, `BOOTSTRAP_INSTITUTION_SLUG`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. Altere temporariamente `IVED_ALLOW_BOOTSTRAP=YES` e execute:
+
+```powershell
+Push-Location apps/api
+node --env-file=.env.test --import tsx src/scripts/provision.ts
+Pop-Location
+```
+
+Depois, volte `IVED_ALLOW_BOOTSTRAP=NO`. Guarde a senha do administrador em local seguro.
+
+Abra dois terminais na raiz do projeto e mantenha ambos ativos:
+
+```powershell
+npm run dev:test --workspace @ived/api
+```
+
+```powershell
+npm run dev:test --workspace @ived/web
+```
+
+Acesse `http://localhost:5174` no navegador. O TutorIA permanece indisponível enquanto `TUTORAI_API_KEY` estiver vazia; não é necessário configurar essa integração para testar os fluxos acadêmicos básicos.
+
+### Encerrar e limpar
+
+Para parar o banco e preservar os dados de homologação:
+
+```powershell
+npm run test:db:down
+```
+
+Para apagar permanentemente o volume e os dados do banco de testes:
+
+```powershell
+docker compose -f docker-compose.test.yml down -v
+```
+
+**Atenção:** o comando com `-v` remove os dados do ambiente de teste. Use somente `docker-compose.test.yml` para esta homologação e nunca aponte `DATABASE_URL` para produção.
+
+Esta configuração prepara a execução local; a inspeção visual precisa ser realizada no navegador da máquina que executa os processos. A presença dos arquivos no repositório não significa que Docker ou portal já estejam em execução.
