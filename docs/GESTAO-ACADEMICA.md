@@ -184,9 +184,16 @@ A biblioteca didática é vinculada a cada turma e respeita o isolamento por ins
 - Exclusão do documento remove seus trechos relacionados por cascata.
 - Upload, publicação e exclusão geram eventos de auditoria.
 
-### Recuperação contextualizada
+### Recuperação contextualizada — busca híbrida e RAG
 
-O TutorIA seleciona trechos da biblioteca relacionados à pergunta, ao tema da avaliação ou à resposta discursiva. A recuperação desta versão usa correspondência lexical e frequência de termos, com seleção de trechos mais relevantes e fallback para os materiais recentes quando não há correspondência lexical suficiente. Os trechos recuperados são combinados com o conteúdo das aulas e enviados ao provedor de IA como contexto de referência.
+A recuperação combina duas estratégias:
+
+- **Busca semântica:** cada trecho recebe um embedding de 1.536 dimensões, gerado pelo endpoint compatível `/embeddings` do provedor configurado. Os vetores são armazenados na extensão pgvector do PostgreSQL e consultados por distância de cosseno, com índice HNSW.
+- **Busca lexical:** mantém a correspondência textual normalizada, útil para nomes próprios, termos técnicos, expressões exatas e como alternativa quando embeddings não estiverem disponíveis.
+- **Fusão de resultados:** combina as posições das duas buscas por Reciprocal Rank Fusion (RRF) e seleciona até 12 trechos para compor o contexto.
+- **RAG:** os trechos recuperados são enviados ao modelo de linguagem como contexto de referência, identificados pelo documento, nome original, posição e ID do trecho. O TutorIA deve responder com base nesse contexto e declarar insuficiência quando ele não sustentar a resposta.
+
+A recuperação semântica respeita os mesmos filtros de instituição, turma, situação do documento e publicação. Alunos consultam apenas documentos publicados; professores autorizados podem consultar rascunhos. A indisponibilidade do endpoint de embeddings não impede o upload: o material permanece indexado lexicalmente.
 
 ### Endpoints da biblioteca
 
@@ -201,6 +208,6 @@ O TutorIA seleciona trechos da biblioteca relacionados à pergunta, ao tema da a
 
 - PDF composto somente por imagens não passa por OCR; o sistema informa quando não consegue extrair texto suficiente.
 - Arquivos DOC legados, PPT/PPTX, imagens e vídeos ainda não são aceitos nesta etapa.
-- A busca é lexical, não vetorial. Embeddings, busca semântica, OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono são evoluções recomendadas.
+- Documentos já existentes antes da ativação do pgvector não recebem embeddings retroativamente nesta entrega; permanecem pesquisáveis lexicalmente até serem reprocessados. OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono continuam como evoluções recomendadas.
 - O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta.
 - A migração `20261128230000_tutor_knowledge_base` deve ser aplicada no banco antes de usar os endpoints.
