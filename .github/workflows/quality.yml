@@ -43,6 +43,11 @@ jobs:
         run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
       - name: Automated API tests
         run: npm run test --workspace @ived/api
+      - name: Integrated academic journey homologation
+        env:
+          IVED_HOMOLOGATION: YES
+          NODE_ENV: test
+        run: npm run homologate:academic --workspace @ived/api
       - name: Typecheck
         run: npm run typecheck
       - name: Build
