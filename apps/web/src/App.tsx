@@ -225,7 +225,7 @@ export default function App() {
         <button className={section === "enrollments" ? "nav-item active" : "nav-item"} onClick={() => setSection("enrollments")}><span>◇</span> Matrículas</button>
         <div className="side-label side-label-spaced">ENSINO</div>
         <button className={section === "learning" ? "nav-item active" : "nav-item"} onClick={() => setSection("learning")}><span>▣</span> Ambiente de aprendizagem</button>
-        <button className={section === "tutorQuality" ? "nav-item active" : "nav-item"} onClick={() => setSection("tutorQuality")}><span>◉</span> Qualidade do TutorIA</button>
+        {user.role !== "STUDENT" && <button className={section === "tutorQuality" ? "nav-item active" : "nav-item"} onClick={() => setSection("tutorQuality")}><span>◉</span> Qualidade do TutorIA</button>}
         <button className={section === "performance" ? "nav-item active" : "nav-item"} onClick={() => setSection("performance")}><span>▤</span> Desempenho acadêmico</button>
         <div className="sidebar-bottom"><div className="profile-mini"><span className="avatar">{initials}</span><div><strong>{user.name}</strong><small>{roleNames[user.role]}</small></div></div><button className="logout-button" onClick={handleLogout} disabled={busy}>↗ Sair</button></div>
       </aside>
