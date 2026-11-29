@@ -55,6 +55,14 @@ npm run db:migrate:test --workspace @ived/api
 npm run dev:test --workspace @ived/api
 ```
 
+Em outro terminal, inicie a interface web apontando o proxy para a API isolada:
+
+```bash
+npm run dev:test --workspace @ived/web
+```
+
+Acesse `http://localhost:5174`. O proxy usa `VITE_API_PROXY_TARGET` do arquivo `.env.test` e encaminha `/api` para `http://localhost:3334`.
+
 No Bash:
 
 ```bash
