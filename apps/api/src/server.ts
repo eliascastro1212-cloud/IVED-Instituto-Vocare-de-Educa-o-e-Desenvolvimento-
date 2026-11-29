@@ -11,6 +11,7 @@ import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { embedTexts, embeddingModel } from "./knowledge-embeddings.js";
 import { rankKnowledgeChunks } from "./knowledge-retrieval.js";
+import { calculateWeightedAverage, resolveAcademicStatus, isEligibleForCertificate } from "./academic-rules.js";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -778,15 +779,14 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
           return { assessmentId: assessment.id, title: assessment.title, totalPoints: assessment.totalPoints, weight: assessment.weight, score: submission?.score ?? null, grade, status: submission?.status ?? "PENDING", attemptHistory: attempts.map((item) => ({ attempt: item.attempt, status: item.status, score: item.score, submittedAt: item.submittedAt, gradedAt: item.gradedAt })), submittedAt: submission?.submittedAt ?? null, gradedAt: submission?.gradedAt ?? null, feedback: submission?.feedback ?? null };
         });
         const graded = assessmentGrades.filter((item) => item.grade !== null);
-        const totalWeight = graded.reduce((sum, item) => sum + item.weight, 0);
-        const average = totalWeight ? Math.round(graded.reduce((sum, item) => sum + (item.grade! * item.weight), 0) / totalWeight * 100) / 100 : null;
+        const average = calculateWeightedAverage(graded.map((item) => ({ grade: item.grade!, weight: item.weight })));
         const hasPending = assessmentGrades.some((item) => item.status !== SubmissionStatus.GRADED);
-        const status = assessmentGrades.length === 0 ? "APPROVED" : average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
+        const status = resolveAcademicStatus({ average, assessmentCount: assessmentGrades.length, hasPending, passingAverage, recoveryMinimum });
         const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
         const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
         const allAssessmentsGraded = assessmentGrades.every((item) => item.status === SubmissionStatus.GRADED);
         const academicApproved = group.assessments.length === 0 || (average !== null && average >= passingAverage && allAssessmentsGraded);
-        const eligibleForCertificate = (progressPercent ?? 0) >= completionRequiredPercent && academicApproved;
+        const eligibleForCertificate = isEligibleForCertificate({ completionPercent: progressPercent, requiredPercent: completionRequiredPercent, assessmentCount: group.assessments.length, average, passingAverage, allAssessmentsGraded });
         return {
           enrollmentId: enrollment.id, student: enrollment.student, enrollmentStatus: enrollment.status,
           average, status, passingAverage, recoveryMinimum, assessmentGrades,
@@ -866,11 +866,10 @@ app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, re
     const passing = settings?.passingAverage ?? 7;
     const assessments = await prisma.assessment.findMany({ where: { classId: enrollment.classId, institutionId: req.authUser!.institutionId, isPublished: true }, include: { submissions: { where: { studentId: enrollment.studentId }, orderBy: { attempt: "desc" }, take: 1 } } });
     const grades = assessments.map((assessment) => ({ assessment, submission: assessment.submissions[0] })).filter((item) => item.submission?.status === SubmissionStatus.GRADED && item.submission.score != null);
-    const weight = grades.reduce((sum, item) => sum + item.assessment.weight, 0);
-    const average = weight ? grades.reduce((sum, item) => sum + (item.submission!.score! / item.assessment.totalPoints * 10) * item.assessment.weight, 0) / weight : null;
+    const average = calculateWeightedAverage(grades.map((item) => ({ grade: (item.submission!.score! / item.assessment.totalPoints) * 10, weight: item.assessment.weight })));
     const allGraded = assessments.every((assessment) => assessment.submissions[0]?.status === SubmissionStatus.GRADED);
-    const approved = assessments.length === 0 || (average !== null && average >= passing && allGraded);
-    if (completionPercent < required || !approved) { res.status(422).json({ error: "Certificado indisponível: conclua a trilha e atenda aos critérios acadêmicos.", completionPercent: Math.round(completionPercent), requiredPercent: required, average, passingAverage: passing }); return; }
+    const eligible = isEligibleForCertificate({ completionPercent, requiredPercent: required, assessmentCount: assessments.length, average, passingAverage: passing, allAssessmentsGraded: allGraded });
+    if (!eligible) { res.status(422).json({ error: "Certificado indisponível: conclua a trilha e atenda aos critérios acadêmicos.", completionPercent: Math.round(completionPercent), requiredPercent: required, average, passingAverage: passing }); return; }
     const certificate = enrollment.certificate ?? await prisma.certificate.create({ data: { enrollmentId, institutionId: req.authUser!.institutionId, classId: enrollment.classId, studentId: enrollment.studentId, studentName: enrollment.student.name, courseTitle: classData.course.title, verificationCode: randomBytes(12).toString("hex").toUpperCase() } });
     await prisma.enrollment.update({ where: { id: enrollmentId }, data: { status: EnrollmentStatus.COMPLETED, completedAt: enrollment.completedAt ?? new Date() } });
     await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "CERTIFICATE_ISSUED", entityType: "Certificate", entityId: certificate.id } });
