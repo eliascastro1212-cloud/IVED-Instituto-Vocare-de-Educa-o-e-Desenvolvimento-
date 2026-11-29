@@ -372,3 +372,41 @@ A migração adiciona peso às avaliações e cria as tabelas de regras acadêmi
 - O certificado é uma visualização imprimível/gerável em PDF pelo navegador; não inclui assinatura digital ICP-Brasil, QR Code ou integração com autoridade certificadora.
 - Não há ainda envio automático de certificados por e-mail nem painel de auditoria de alterações de notas.
 - O painel e as rotas dependem da aplicação da migração e de validação em ambiente com PostgreSQL/Prisma.
+
+
+## Homologação funcional integrada
+
+A homologação funcional é uma etapa distinta dos testes unitários e do build. O script `apps/api/src/scripts/homologate-academic-journey.ts` cria dados fictícios em uma instituição isolada do banco efêmero do GitHub Actions e percorre os fluxos HTTP reais da API.
+
+### Cenário automatizado
+
+1. Provisiona a instituição de homologação e o administrador de teste.
+2. Cria convites de professor e estudante, ativa as contas pelo endpoint de ativação e realiza login com sessão/cookie.
+3. Cria curso, disciplina, turma e matrícula pela API administrativa.
+4. Cria e publica unidade, aula e avaliação pelo perfil de professor.
+5. Confere isolamento de turma para professor sem vínculo e bloqueio de operação administrativa pelo perfil de estudante.
+6. Confirma que o estudante recebe somente conteúdo publicado e que o gabarito não é exposto.
+7. Registra conclusão de aula, envia respostas objetivas e discursivas e valida o estado de correção pendente.
+8. Corrige a entrega pelo perfil docente, consulta o boletim e confere média 10, aprovação e progresso de 100%.
+9. Emite o certificado, verifica seu código publicamente e confirma a conclusão da matrícula no banco.
+
+O cenário é executado contra o servidor Express iniciado pelo próprio script e o PostgreSQL temporário do job. A massa é fictícia, recebe identificador aleatório e não utiliza dados de estudantes reais. O script exige explicitamente `IVED_HOMOLOGATION=YES` e recusa execução com `NODE_ENV=production`.
+
+### Execução local controlada
+
+Com um banco descartável já migrado e as dependências instaladas:
+
+```bash
+IVED_HOMOLOGATION=YES NODE_ENV=test npm run homologate:academic --workspace @ived/api
+```
+
+Não execute esse cenário apontando para banco de produção: o script cria instituição, usuários, cursos, turma, matrícula, avaliações e registros de progresso.
+
+### Critérios de interpretação
+
+- **Testes unitários:** validam funções isoladas e regras determinísticas.
+- **Typecheck/build:** validam consistência estática e geração do artefato compilado.
+- **Homologação integrada da API:** percorre requisições HTTP autenticadas, persistência no PostgreSQL, permissões e regras acadêmicas.
+- **Homologação visual/manual:** ainda exige abrir o portal em navegador e verificar navegação, estados, responsividade, formulários, acessibilidade e experiência real dos perfis. O script de API não substitui essa etapa.
+
+O job de qualidade executa essas verificações em sequência no banco temporário. Uma execução verde da homologação integrada comprova somente os cenários explicitamente listados; não significa cobertura de todas as funcionalidades, navegadores, dispositivos, integrações externas ou situações excepcionais.
