@@ -16,7 +16,6 @@ type Section = "overview" | "users" | "courses" | "classes" | "enrollments";
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const roleNames: Record<Role, string> = { SUPER_ADMIN: "Superadministrador", ADMIN: "Administrador", SECRETARY: "Secretaria", COORDINATOR: "Coordenação", TEACHER: "Professor", STUDENT: "Aluno" };
 const statusNames: Record<Status, string> = { INVITED: "Convite pendente", ACTIVE: "Ativo", SUSPENDED: "Suspenso", DISABLED: "Desativado" };
-const enrollmentStatusNames: Record<EnrollmentStatus, string> = { PENDING: "Pendente", ACTIVE: "Ativa", COMPLETED: "Concluída", CANCELLED: "Cancelada" };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(API + path, { ...init, credentials: "include", headers: { "Content-Type": "application/json", ...init.headers } });
@@ -89,6 +88,7 @@ export default function App() {
     request<{ user: Identity }>("/api/auth/me").then((data) => setUser(data.user)).catch(() => setUser(null)).finally(() => setLoading(false));
   }, []);
   useEffect(() => { if (user && canManageAcademic) void loadDashboard(); }, [user, canManageAcademic, loadDashboard]);
+  useEffect(() => { if (user && !isAdmin) setSection("courses"); }, [user, isAdmin]);
   useEffect(() => { if (selectedCourseId) void loadSubjects(selectedCourseId); else setSubjects([]); }, [selectedCourseId, loadSubjects]);
 
   async function handleLogin(event: FormEvent) {
