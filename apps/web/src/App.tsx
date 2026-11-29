@@ -205,8 +205,6 @@ export default function App() {
 
   if (!canManageAcademic) return <LearningEnvironment user={user} onLogout={handleLogout} />;
 
-  if (!canManageAcademic) return <main className="access-denied"><div className="brand-mark">V</div><span className="eyebrow">PORTAL IVED</span><h1>Olá, {user.name.split(" ")[0]}.</h1><p>Sua sessão está ativa. O ambiente específico para o perfil <strong>{roleNames[user.role]}</strong> está em desenvolvimento.</p><button className="button button-primary" onClick={handleLogout} disabled={busy}>Sair do portal</button></main>;
-
   const pageTitles: Record<Section, string> = { overview: "Visão geral", users: "Usuários e acessos", courses: "Cursos e disciplinas", classes: "Turmas", enrollments: "Matrículas", learning: "Ambiente de aprendizagem" };
   const activeStudents = people.filter((person) => person.role === "STUDENT");
   const activeTeachers = people.filter((person) => person.role === "TEACHER");
