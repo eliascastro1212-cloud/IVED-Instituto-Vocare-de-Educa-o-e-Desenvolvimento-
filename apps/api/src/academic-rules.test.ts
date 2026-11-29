@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateWeightedAverage, resolveAcademicStatus, isEligibleForCertificate } from "./academic-rules.js";
+import { calculateWeightedAverage, resolveAcademicStatus, isEligibleForCertificate, isAllowedEnrollmentTransition } from "./academic-rules.js";
 
 test("calculates weighted average and rounds to two decimals", () => {
   assert.equal(calculateWeightedAverage([{ grade: 8, weight: 2 }, { grade: 6, weight: 1 }]), 7.33);
@@ -28,4 +28,13 @@ test("certificate requires both track completion and academic approval", () => {
 });
 test("courses without assessments require only track completion", () => {
   assert.equal(isEligibleForCertificate({ completionPercent: 100, requiredPercent: 100, assessmentCount: 0, average: null, passingAverage: 7, allAssessmentsGraded: true }), true);
+});
+
+
+test("prevents bypassing academic completion through enrollment status changes", () => {
+  assert.equal(isAllowedEnrollmentTransition("ACTIVE", "CANCELLED"), true);
+  assert.equal(isAllowedEnrollmentTransition("PENDING", "ACTIVE"), true);
+  assert.equal(isAllowedEnrollmentTransition("ACTIVE", "COMPLETED"), false);
+  assert.equal(isAllowedEnrollmentTransition("COMPLETED", "ACTIVE"), false);
+  assert.equal(isAllowedEnrollmentTransition("COMPLETED", "CANCELLED"), false);
 });
