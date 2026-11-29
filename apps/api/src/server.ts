@@ -42,7 +42,7 @@ const cookieOptions = {
 };
 function requireSameOrigin(req: Request, res: Response, next: NextFunction) {
   const origin = req.get("origin");
-  if (origin && origin !== webOrigin) {
+  if (origin !== webOrigin) {
     res.status(403).json({ error: "Origem não autorizada." });
     return;
   }
