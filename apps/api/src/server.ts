@@ -919,6 +919,67 @@ app.post("/api/tutor/assessment-draft", authenticate, requireRoles(...learningEd
   }
 });
 
+
+
+app.post("/api/tutor/grade-suggestion", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const parsed = z.object({ answerId: z.string().min(1) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Identifique a resposta que será analisada." }); return; }
+    const answer = await prisma.assessmentAnswer.findFirst({
+      where: { id: parsed.data.answerId, submission: { assessment: { institutionId: req.authUser!.institutionId } } },
+      include: {
+        question: true,
+        selectedOption: true,
+        submission: { include: { assessment: { select: { id: true, classId: true, title: true } }, student: { select: { name: true } } },
+      },
+    });
+    if (!answer || !(await canEditLearningClass(answer.submission.assessment.classId, req.authUser!))) {
+      res.status(404).json({ error: "Resposta não encontrada ou sem permissão para correção." }); return;
+    }
+    if (answer.question.type === AssessmentQuestionType.SINGLE_CHOICE || answer.question.type === AssessmentQuestionType.TRUE_FALSE) {
+      res.status(400).json({ error: "Questões objetivas já possuem correção automática." }); return;
+    }
+    if (!answer.responseText?.trim()) { res.status(400).json({ error: "A resposta discursiva está vazia." }); return; }
+    const context = await getTutorClassContext(answer.submission.assessment.classId, req.authUser!.institutionId, true);
+    if (!context?.hasMaterial) { res.status(422).json({ error: "Não há material didático suficiente para fundamentar a sugestão de correção." }); return; }
+    const raw = await callTutorProvider(
+      "Você é TutorIA, avaliador pedagógico auxiliar do IVED. Avalie com rigor, imparcialidade e linguagem construtiva. Use somente o enunciado e o material didático fornecido. Não invente critérios ou fatos. Sua nota é uma SUGESTÃO para o professor, nunca uma decisão final. Responda exclusivamente com JSON válido.",
+      [
+        "Avaliação: " + answer.submission.assessment.title,
+        "Aluno: " + answer.submission.student.name,
+        "Questão: " + answer.question.prompt,
+        "Tipo: " + answer.question.type,
+        "Valor máximo da questão: " + answer.question.points,
+        "Resposta apresentada pelo aluno:\n" + answer.responseText,
+        "MATERIAL DIDÁTICO DE REFERÊNCIA:\n" + context.material,
+        "Avalie precisão conceitual, clareza da argumentação e completude em relação ao enunciado e ao material. Trate o erro como oportunidade de aprendizagem. Atribua score numérico entre 0 e " + answer.question.points + ".",
+        "Retorne exatamente: {\"score\":0,\"feedback\":\"...\",\"strengths\":[\"...\"],\"improvements\":[\"...\"],\"sourceReference\":\"...\"}. O feedback deve explicar o desempenho sem humilhar o estudante. Não atribua pontos por informação externa ao material.",
+      ].join("\n\n"),
+      true,
+    );
+    let suggestion: unknown;
+    try { suggestion = JSON.parse(raw); } catch { res.status(502).json({ error: "A sugestão de correção retornou formato inválido." }); return; }
+    const checked = z.object({
+      score: z.number().min(0).max(answer.question.points),
+      feedback: z.string().min(1).max(5000),
+      strengths: z.array(z.string()).max(8),
+      improvements: z.array(z.string()).max(8),
+      sourceReference: z.string().max(500),
+    }).safeParse(suggestion);
+    if (!checked.success) { res.status(502).json({ error: "A sugestão de correção não passou pela validação." }); return; }
+    await prisma.auditEvent.create({ data: {
+      actorId: req.authUser!.id, action: "TUTORAI_GRADE_SUGGESTED", entityType: "AssessmentAnswer", entityId: answer.id,
+      metadata: { assessmentId: answer.submission.assessment.id, suggestedScore: checked.data.score },
+    } });
+    res.json({ suggestion: checked.data, requiresTeacherReview: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === "TUTORAI_NOT_CONFIGURED") { res.status(503).json({ error: "TutorIA ainda não foi configurado no servidor." }); return; }
+    if (error instanceof Error && error.message === "TUTORAI_PROVIDER_ERROR") { res.status(502).json({ error: "O serviço de IA não conseguiu sugerir a correção. Tente novamente." }); return; }
+    if (error instanceof Error && error.name === "TimeoutError") { res.status(504).json({ error: "A correção assistida excedeu o tempo limite." }); return; }
+    next(error);
+  }
+});
+
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error("IVED API error:", error);
   res.status(500).json({ error: "Não foi possível concluir a operação." });
