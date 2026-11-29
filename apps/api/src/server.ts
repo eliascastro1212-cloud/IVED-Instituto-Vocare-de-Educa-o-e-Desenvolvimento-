@@ -417,8 +417,7 @@ app.post("/api/academic/courses/:courseId/subjects", authenticate, academicAcces
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Esta disciplina já existe neste curso." }); return; }
     next(error);
-  }
-});
+  }});
 app.patch("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
     const subjectId = String(req.params.subjectId);
@@ -807,9 +806,9 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
   });
   if (!chunks.length) return "";
   const stopWords = new Set(["para", "como", "mais", "menos", "sobre", "qual", "quais", "quando", "onde", "porque", "isso", "essa", "este", "esta", "dos", "das", "com", "sem", "uma", "uns", "the", "and", "that", "this", "from", "what"]);
-  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
+  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
   const lexical = chunks.map((chunk) => {
-    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     let score = 0;
     for (const term of terms) { const occurrences = normalized.split(term).length - 1; if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1); }
     return { chunk, score };
@@ -821,7 +820,7 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
       const queryEmbedding = (await embedTexts([query])).embeddings[0];
       const vectorLiteral = JSON.stringify(queryEmbedding);
       const semanticRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        "SELECT kc.\\"id\\" FROM \\"KnowledgeChunk\\" kc INNER JOIN \\"KnowledgeDocument\\" kd ON kd.\\"id\\" = kc.\\"documentId\\" WHERE kd.\\"institutionId\\" = $1 AND kd.\\"classId\\" = $2 AND kd.\\"status\\" = $5 AND ($3::boolean OR kd.\\"isPublished\\" = TRUE) AND kc.\\"embedding\\" IS NOT NULL ORDER BY kc.\\"embedding\\" <=> $4::vector LIMIT 12",
+        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
         institutionId, classId, includeDrafts, vectorLiteral, "READY",
       );
       semanticRank = new Map(semanticRows.map((row, index) => [row.id, index + 1]));
@@ -833,12 +832,11 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
     return { chunk, reciprocalRank, lexicalScore: lexical.find((item) => item.chunk.id === chunk.id)?.score ?? 0 };
   }).filter((item) => item.reciprocalRank > 0 || item.lexicalScore > 0);
   const selected = candidates.length ? candidates.sort((a, b) => b.reciprocalRank - a.reciprocalRank || b.lexicalScore - a.lexicalScore).slice(0, 12) : lexical.slice(0, 6).map((item) => ({ chunk: item.chunk }));
-  return selected.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + " [chunk " + chunk.id + "]\\n" + chunk.content).join("\\n\\n---\\n\\n");
+  return selected.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + " [chunk " + chunk.id + "]\n" + chunk.content).join("\n\n---\n\n");
 }
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
-  const group = await prisma.classGroup.findFirst({
-    where: { id: classId, institutionId },
+  const group = await prisma.classGroup.findFirst({    where: { id: classId, institutionId },
     include: {
       course: { select: { title: true, description: true } },
       subject: { select: { title: true, description: true } },
@@ -924,7 +922,7 @@ app.post("/api/knowledge/classes/:classId/documents", authenticate, requireRoles
       const storedChunks = await prisma.knowledgeChunk.findMany({ where: { documentId: document.id }, select: { id: true, content: true }, orderBy: { position: "asc" } });
       const embedded = await embedTexts(storedChunks.map((chunk) => chunk.content));
       for (let index = 0; index < storedChunks.length; index++) {
-        await prisma.$executeRawUnsafe("UPDATE \\"KnowledgeChunk\\" SET \\"embedding\\" = $1::vector, \\"embeddingModel\\" = $2 WHERE \\"id\\" = $3", JSON.stringify(embedded.embeddings[index]), embedded.model, storedChunks[index].id);
+        await prisma.$executeRawUnsafe('UPDATE "KnowledgeChunk" SET "embedding" = $1::vector, "embeddingModel" = $2 WHERE "id" = $3', JSON.stringify(embedded.embeddings[index]), embedded.model, storedChunks[index].id);
         embeddedChunks++;
       }
     } catch (embeddingError) { console.warn("TutorIA embeddings were not generated; document remains searchable lexically:", embeddingError instanceof Error ? embeddingError.message : "unknown error"); }
