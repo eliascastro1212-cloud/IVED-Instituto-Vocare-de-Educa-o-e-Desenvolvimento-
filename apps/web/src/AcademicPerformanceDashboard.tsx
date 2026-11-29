@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 type Role = "SUPER_ADMIN"|"ADMIN"|"SECRETARY"|"COORDINATOR"|"TEACHER"|"STUDENT";
 type Identity = { id:string; name:string; role:Role };
 type ClassOption = { id:string; name:string; course:{title:string} };
@@ -21,7 +21,7 @@ export default function AcademicPerformanceDashboard({user}:{user:Identity}){
  useEffect(()=>{void loadClasses();},[loadClasses]);useEffect(()=>{void load();},[load]);
  const selected=useMemo(()=>report?.students.find(s=>s.student.id===studentId)??report?.students[0]??null,[report,studentId]);
  const csv=useMemo(()=>{if(!report)return "";const rows=[["Aluno","Média","Situação","Aulas concluídas","Total de aulas","Progresso"],...report.students.map(s=>[s.student.name,s.average===null?"":String(s.average),names[s.status]??s.status,String(s.completedLessons),String(s.totalLessons),pct(s.progressPercent)])];return "data:text/csv;charset=utf-8,\uFEFF"+encodeURIComponent(rows.map(row=>row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(";")).join("\n"));},[report]);
- async function saveRules(e:React.FormEvent){e.preventDefault();if(!report)return;setBusy(true);setError("");try{await request("/api/academic/classes/"+report.classId+"/settings",{method:"PATCH",body:JSON.stringify(rules)});setNotice("Regras acadêmicas salvas.");await load();}catch(e){setError(e instanceof Error?e.message:"Falha ao salvar regras.");}finally{setBusy(false);}}
+ async function saveRules(e:FormEvent){e.preventDefault();if(!report)return;setBusy(true);setError("");try{await request("/api/academic/classes/"+report.classId+"/settings",{method:"PATCH",body:JSON.stringify(rules)});setNotice("Regras acadêmicas salvas.");await load();}catch(e){setError(e instanceof Error?e.message:"Falha ao salvar regras.");}finally{setBusy(false);}}
  async function issue(id:string){setBusy(true);setError("");try{const r=await request<{certificate:Certificate}>("/api/academic/enrollments/"+id+"/certificate",{method:"POST",body:"{}"});setCertificate(r.certificate);setNotice("Certificado emitido.");await load();}catch(e){setError(e instanceof Error?e.message:"Não foi possível emitir certificado.");}finally{setBusy(false);}}
  return <div className="academic-performance">
   <section className="panel academic-performance-intro"><div><span className="eyebrow">VIDA ACADÊMICA</span><h2>Desempenho e acompanhamento</h2><p>Boletins, notas, médias, evolução nas aulas e certificação.</p></div><strong>IVED</strong></section>
