@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ived-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ived
+      POSTGRES_USER: ived
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ived_local_dev_only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ived_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ived -d ived"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  ived_postgres_data:
