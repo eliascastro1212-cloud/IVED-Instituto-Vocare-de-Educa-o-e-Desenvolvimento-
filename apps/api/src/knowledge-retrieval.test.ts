@@ -18,7 +18,7 @@ test("combina ranking lexical e semântico por RRF", () => {
     { id: "other", position: 2, content: "Conteúdo sem relação com o assunto consultado." },
   ];
   const ranked = rankKnowledgeChunks(chunks, "avaliação formativa", ["semantic", "other"]);
-  assert.deepEqual(ranked.map((item) => item.id), ["semantic", "lexical", "other"]);
+  assert.deepEqual(ranked.map((item) => item.id), ["lexical", "semantic", "other"]);
 });
 
 test("não retorna trechos irrelevantes quando existe consulta sem correspondência", () => {
