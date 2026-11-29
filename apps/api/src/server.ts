@@ -6,6 +6,9 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import argon2 from "argon2";
+import multer from "multer";
+import pdfParse from "pdf-parse";
+import mammoth from "mammoth";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -749,7 +752,77 @@ async function callTutorProvider(systemPrompt: string, userPrompt: string, jsonM
   if (Array.isArray(content)) return content.map((part) => part.text ?? "").join("\n");
   throw new Error("TUTORAI_EMPTY_RESPONSE");
 }
-async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean) {
+const knowledgeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+}).single("file");
+
+function splitKnowledgeText(value: string) {
+  const words = value.replace(/\s+/g, " ").trim().split(" ");
+  const chunks: { content: string; tokenCount: number }[] = [];
+  let current: string[] = [];
+  let length = 0;
+  for (const word of words) {
+    if (current.length && length + word.length + 1 > 1200) {
+      const content = current.join(" ");
+      chunks.push({ content, tokenCount: current.length });
+      const overlap = current.slice(-35);
+      current = overlap;
+      length = overlap.join(" ").length;
+    }
+    current.push(word);
+    length += word.length + 1;
+  }
+  if (current.length) chunks.push({ content: current.join(" "), tokenCount: current.length });
+  return chunks;
+}
+
+async function extractKnowledgeText(file: Express.Multer.File) {
+  const extension = file.originalname.toLowerCase().split(".").pop();
+  let extracted = "";
+  if (extension === "pdf") {
+    if (file.buffer.subarray(0, 5).toString() !== "%PDF-") throw new Error("INVALID_FILE_CONTENT");
+    const parsed = await pdfParse(file.buffer);
+    extracted = parsed.text;
+  } else if (extension === "docx") {
+    if (file.buffer.subarray(0, 2).toString() !== "PK") throw new Error("INVALID_FILE_CONTENT");
+    const parsed = await mammoth.extractRawText({ buffer: file.buffer });
+    extracted = parsed.value;
+  } else if (extension === "txt" || extension === "md") {
+    extracted = file.buffer.toString("utf8");
+  } else {
+    throw new Error("UNSUPPORTED_FILE_TYPE");
+  }
+  const normalized = extracted.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (normalized.length < 50) throw new Error("INSUFFICIENT_TEXT");
+  if (normalized.length > 500000) throw new Error("EXTRACTED_TEXT_TOO_LARGE");
+  return normalized;
+}
+
+async function getRelevantKnowledgeChunks(classId: string, institutionId: string, includeDrafts: boolean, query: string) {
+  const chunks = await prisma.knowledgeChunk.findMany({
+    where: { document: { institutionId, classId, status: "READY", ...(includeDrafts ? {} : { isPublished: true }) } },
+    include: { document: { select: { title: true, originalName: true } } },
+    orderBy: { createdAt: "desc" }, take: 1500,
+  });
+  if (!chunks.length) return "";
+  const stopWords = new Set(["para", "como", "mais", "menos", "sobre", "qual", "quais", "quando", "onde", "porque", "isso", "essa", "este", "esta", "dos", "das", "com", "sem", "uma", "uns", "the", "and", "that", "this", "from", "what"]);
+  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
+  const ranked = chunks.map((chunk) => {
+    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let score = 0;
+    for (const term of terms) {
+      const occurrences = normalized.split(term).length - 1;
+      if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1);
+    }
+    return { chunk, score };
+  }).filter((item) => !terms.length || item.score > 0)
+    .sort((a, b) => b.score - a.score || b.chunk.position - a.chunk.position)
+    .slice(0, terms.length ? 12 : 6);
+  return ranked.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + "\n" + chunk.content).join("\n\n---\n\n");
+}
+
+async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
   const group = await prisma.classGroup.findFirst({
     where: { id: classId, institutionId },
     include: {
@@ -769,7 +842,7 @@ async function getTutorClassContext(classId: string, institutionId: string, incl
     },
   });
   if (!group) return null;
-  const material = group.learningUnits.flatMap((unit) => [
+  const lessonMaterial = group.learningUnits.flatMap((unit) => [
     "UNIDADE: " + unit.title,
     unit.description ?? "",
     ...unit.lessons.flatMap((lesson) => [
@@ -779,7 +852,9 @@ async function getTutorClassContext(classId: string, institutionId: string, incl
       lesson.videoUrl ? "Vídeo: " + lesson.videoUrl : "",
       ...lesson.materials.map((item) => "MATERIAL: " + item.title + " (" + item.type + ") " + item.url),
     ]),
-  ]).filter(Boolean).join("\n\n").slice(0, 36000);
+  ]).filter(Boolean).join("\n\n").slice(0, 30000);
+  const knowledgeMaterial = await getRelevantKnowledgeChunks(classId, institutionId, includeDrafts, query);
+  const material = [lessonMaterial, knowledgeMaterial ? "BIBLIOTECA DE CONHECIMENTO — TRECHOS RECUPERADOS POR RELEVÂNCIA:\n" + knowledgeMaterial : ""].filter(Boolean).join("\n\n").slice(0, 48000);
   return {
     className: group.name,
     courseTitle: group.course.title,
@@ -790,6 +865,82 @@ async function getTutorClassContext(classId: string, institutionId: string, incl
     hasMaterial: material.trim().length > 0,
   };
 }
+
+
+// TutorIA knowledge base — files are extracted in memory; only normalized text and chunks are persisted.
+app.get("/api/knowledge/classes/:classId/documents", authenticate, requireRoles(...learningEditors, UserRole.STUDENT), adminLimiter, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    if (!(await canAccessLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem acesso." }); return; }
+    const isStudent = req.authUser!.role === UserRole.STUDENT;
+    const documents = await prisma.knowledgeDocument.findMany({
+      where: { institutionId: req.authUser!.institutionId, classId, status: "READY", ...(isStudent ? { isPublished: true } : {}) },
+      select: { id: true, title: true, originalName: true, mimeType: true, sizeBytes: true, isPublished: true, createdAt: true, uploadedBy: { select: { name: true } }, _count: { select: { chunks: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    res.json({ documents });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/knowledge/classes/:classId/documents", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, knowledgeUpload, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    if (!(await canEditLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão para administrar a biblioteca." }); return; }
+    const file = req.file;
+    if (!file) { res.status(400).json({ error: "Selecione um arquivo PDF, DOCX, TXT ou MD." }); return; }
+    const parsed = z.object({ title: z.string().trim().min(2).max(180).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Título do documento inválido." }); return; }
+    const extension = file.originalname.toLowerCase().split(".").pop() ?? "";
+    if (!["pdf", "docx", "txt", "md"].includes(extension)) { res.status(415).json({ error: "Formato não suportado. Envie PDF, DOCX, TXT ou MD." }); return; }
+    const extractedText = await extractKnowledgeText(file);
+    const checksum = createHash("sha256").update(file.buffer).digest("hex");
+    const chunks = splitKnowledgeText(extractedText);
+    const title = parsed.data.title || file.originalname.replace(/\.[^.]+$/, "").slice(0, 180);
+    const document = await prisma.knowledgeDocument.create({
+      data: {
+        institutionId: req.authUser!.institutionId, classId, uploadedById: req.authUser!.id,
+        title, originalName: file.originalname.slice(0, 255),
+        mimeType: extension === "pdf" ? "application/pdf" : extension === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : extension === "md" ? "text/markdown" : "text/plain",
+        sizeBytes: file.size, checksum, extractedText,
+        chunks: { create: chunks.map((chunk, position) => ({ ...chunk, position })) },
+      },
+      select: { id: true, title: true, originalName: true, sizeBytes: true, isPublished: true, createdAt: true, _count: { select: { chunks: true } } },
+    });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_DOCUMENT_UPLOADED", entityType: "KnowledgeDocument", entityId: document.id, metadata: { classId, sizeBytes: file.size, chunks: chunks.length, extension } } });
+    res.status(201).json({ document, message: "Material processado e indexado. Publique-o para disponibilizá-lo ao TutorIA dos alunos." });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_FILE_CONTENT") { res.status(415).json({ error: "O conteúdo do arquivo não corresponde ao formato informado." }); return; }
+    if (error instanceof Error && error.message === "UNSUPPORTED_FILE_TYPE") { res.status(415).json({ error: "Formato de arquivo não suportado." }); return; }
+    if (error instanceof Error && error.message === "INSUFFICIENT_TEXT") { res.status(422).json({ error: "Não foi possível extrair texto suficiente. Verifique se o PDF não é apenas uma digitalização de imagens." }); return; }
+    if (error instanceof Error && error.message === "EXTRACTED_TEXT_TOO_LARGE") { res.status(413).json({ error: "O texto extraído ultrapassa o limite de 500 mil caracteres." }); return; }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { res.status(409).json({ error: "Este mesmo arquivo já foi adicionado à biblioteca desta turma." }); return; }
+    next(error);
+  }
+});
+
+app.patch("/api/knowledge/documents/:documentId/publish", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const id = String(req.params.documentId);
+    const parsed = z.object({ isPublished: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Informe uma situação de publicação válida." }); return; }
+    const document = await prisma.knowledgeDocument.findFirst({ where: { id, institutionId: req.authUser!.institutionId } });
+    if (!document || !(await canEditLearningClass(document.classId, req.authUser!))) { res.status(404).json({ error: "Documento não encontrado." }); return; }
+    const updated = await prisma.knowledgeDocument.update({ where: { id }, data: { isPublished: parsed.data.isPublished }, select: { id: true, title: true, isPublished: true } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_DOCUMENT_PUBLICATION_CHANGED", entityType: "KnowledgeDocument", entityId: id, metadata: { isPublished: updated.isPublished } } });
+    res.json({ document: updated });
+  } catch (error) { next(error); }
+});
+
+app.delete("/api/knowledge/documents/:documentId", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const id = String(req.params.documentId);
+    const document = await prisma.knowledgeDocument.findFirst({ where: { id, institutionId: req.authUser!.institutionId } });
+    if (!document || !(await canEditLearningClass(document.classId, req.authUser!))) { res.status(404).json({ error: "Documento não encontrado." }); return; }
+    await prisma.knowledgeDocument.delete({ where: { id } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_DOCUMENT_DELETED", entityType: "KnowledgeDocument", entityId: id } });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
 
 app.post("/api/tutor/chat", authenticate, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
@@ -808,7 +959,7 @@ app.post("/api/tutor/chat", authenticate, adminLimiter, requireSameOrigin, async
       res.status(404).json({ error: "Turma não encontrada ou sem acesso." }); return;
     }
     const isStudent = user.role === UserRole.STUDENT;
-    const context = await getTutorClassContext(parsed.data.classId, user.institutionId, !isStudent);
+    const context = await getTutorClassContext(parsed.data.classId, user.institutionId, !isStudent, parsed.data.message);
     if (!context) { res.status(404).json({ error: "Turma não encontrada." }); return; }
     if (!context.hasMaterial) {
       res.status(422).json({ error: "Ainda não há material didático disponível nesta sala. O TutorIA precisa de conteúdo publicado para orientar o aluno." }); return;
@@ -864,7 +1015,7 @@ app.post("/api/tutor/assessment-draft", authenticate, requireRoles(...learningEd
     if (!parsed.success) { res.status(400).json({ error: "Parâmetros para elaboração da avaliação inválidos." }); return; }
     const user = req.authUser!;
     if (!(await canEditLearningClass(parsed.data.classId, user))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão de autoria." }); return; }
-    const context = await getTutorClassContext(parsed.data.classId, user.institutionId, true);
+    const context = await getTutorClassContext(parsed.data.classId, user.institutionId, true, parsed.data.title + " " + (parsed.data.instructions ?? ""));
     if (!context || !context.hasMaterial) { res.status(422).json({ error: "Adicione material didático à sala antes de solicitar uma avaliação ao TutorIA." }); return; }
     const prompt = [
       "Elabore uma avaliação com base EXCLUSIVAMENTE no material abaixo. Não cobre conhecimento externo.",
@@ -940,7 +1091,7 @@ app.post("/api/tutor/grade-suggestion", authenticate, requireRoles(...learningEd
       res.status(400).json({ error: "Questões objetivas já possuem correção automática." }); return;
     }
     if (!answer.responseText?.trim()) { res.status(400).json({ error: "A resposta discursiva está vazia." }); return; }
-    const context = await getTutorClassContext(answer.submission.assessment.classId, req.authUser!.institutionId, true);
+    const context = await getTutorClassContext(answer.submission.assessment.classId, req.authUser!.institutionId, true, answer.question.prompt + " " + answer.responseText);
     if (!context?.hasMaterial) { res.status(422).json({ error: "Não há material didático suficiente para fundamentar a sugestão de correção." }); return; }
     const raw = await callTutorProvider(
       "Você é TutorIA, avaliador pedagógico auxiliar do IVED. Avalie com rigor, imparcialidade e linguagem construtiva. Use somente o enunciado e o material didático fornecido. Não invente critérios ou fatos. Sua nota é uma SUGESTÃO para o professor, nunca uma decisão final. Responda exclusivamente com JSON válido.",
