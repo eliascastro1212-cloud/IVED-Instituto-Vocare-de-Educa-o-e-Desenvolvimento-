@@ -81,6 +81,7 @@ model User {
   taughtClasses ClassGroup[] @relation("ClassTeacher")
   enrollments Enrollment[]
   lessonProgress StudentLessonProgress[]
+  certificates Certificate[]
   auditEvents AuditEvent[] @relation("AuditActor")
   tutorQualityRuns TutorEvaluationRun[] @relation("TutorQualityCreator")
   gradedSubmissions AssessmentSubmission[] @relation("SubmissionGrader")
@@ -196,6 +197,7 @@ model Lesson {
   updatedAt DateTime @updatedAt
   materials LessonMaterial[]
   assessments Assessment[]
+  progress StudentLessonProgress[]
   @@unique([unitId, position])
   @@index([unitId, isPublished])
 }
