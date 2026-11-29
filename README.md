@@ -22,7 +22,7 @@ Portal institucional e ambiente acadêmico online do Instituto Vocare de Educaç
 - Ambiente de aprendizagem: salas por turma, unidades, aulas textuais/em vídeo/ao vivo, materiais complementares e publicação controlada para alunos.
 - Atividades e avaliações: provas por turma, questões objetivas/discursivas, entregas, correção automática/manual e feedback.
 - TutorIA: tutoria contextualizada para alunos e geração assistida de rascunhos de avaliações para professores, com gabarito comentado separado e revisão humana obrigatória.
-- Base de Conhecimento do TutorIA: ingestão de PDF, DOCX, TXT e Markdown, extração e segmentação de texto, biblioteca por turma, publicação controlada e recuperação lexical de trechos para tutoria, avaliações e correção.
+- Base de Conhecimento do TutorIA: ingestão de PDF, DOCX, TXT e Markdown, extração e segmentação de texto, biblioteca por turma, publicação controlada e recuperação híbrida lexical e semântica com embeddings pgvector e RAG para tutoria, avaliações e correção.
 - Auditoria das principais operações administrativas e acadêmicas.
 
 Consulte [gestão acadêmica](docs/GESTAO-ACADEMICA.md) para as rotas e limites do ambiente de aprendizagem. Consulte [documentação de arquitetura](docs/ARQUITETURA-PORTAL-ACADEMICO.md), [gestão acadêmica](docs/GESTAO-ACADEMICA.md), [dados e autenticação](docs/DADOS-E-AUTENTICACAO.md) e [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
