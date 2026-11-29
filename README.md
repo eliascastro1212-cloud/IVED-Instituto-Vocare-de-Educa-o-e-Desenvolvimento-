@@ -1,45 +1,46 @@
 # IVED — Instituto Vocare de Educação e Desenvolvimento
 
-Portal acadêmico e ambiente de aprendizagem online do Instituto Vocare de Educação e Desenvolvimento (IVED).
+Portal institucional e ambiente acadêmico online do Instituto Vocare de Educação e Desenvolvimento (IVED).
 
-## Objetivo
+## Stack técnica
 
-Construir uma plataforma educacional responsiva que integre o portal institucional, a gestão acadêmica e a experiência de aprendizagem de alunos e docentes.
+- Frontend: React 19, TypeScript e Vite.
+- API: Node.js, Express e TypeScript.
+- Persistência: PostgreSQL 16 e Prisma 6.
+- Autenticação: sessão opaca em cookie HttpOnly e senhas com Argon2id.
+- Organização: npm workspaces em monorepo.
 
-## Módulos planejados
+## Módulos já implementados na branch de desenvolvimento
 
-- Portal institucional e catálogo de cursos
-- Autenticação, sessões e controle de acesso por perfil
-- Painéis de aluno, professor, coordenação, secretaria e administração
-- Cursos, disciplinas, turmas e matrículas
-- Sala virtual, aulas e materiais didáticos
-- Atividades, avaliações, notas e frequência
-- Secretaria digital, documentos e certificados
-- Comunicados, notificações e relatórios
+- Login, sessão, logout e ativação de conta por convite.
+- Painel administrativo com indicadores institucionais.
+- Gestão de usuários e convites.
+- Cursos: cadastro e estados rascunho, publicado e arquivado.
+- Disciplinas: vínculo com curso, ordenação e exclusão protegida.
+- Turmas: vínculo com curso, disciplina e professor, com período.
+- Matrículas: vínculo de aluno ativo a turma e gestão de situação.
+- Auditoria das principais operações administrativas e acadêmicas.
 
-## Estado atual
+Consulte [documentação de arquitetura](docs/ARQUITETURA-PORTAL-ACADEMICO.md), [gestão acadêmica](docs/GESTAO-ACADEMICA.md), [dados e autenticação](docs/DADOS-E-AUTENTICACAO.md) e [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
 
-O repositório está em fase de fundação. A branch `main` continha apenas o README padrão do template Google AI Studio, sem aplicação funcional ou backend versionado.
+## Desenvolvimento local
 
-A branch de trabalho `feat/portal-academico-foundation` inicia a documentação de arquitetura e o planejamento técnico. Consulte:
+Requisitos: Node.js 20 ou superior e PostgreSQL 16.
 
-- [Arquitetura inicial do Portal Acadêmico](docs/ARQUITETURA-PORTAL-ACADEMICO.md)
+1. Copie `apps/api/.env.example` para `apps/api/.env` e configure `DATABASE_URL` e `WEB_ORIGIN`.
+2. Instale as dependências com `npm install`.
+3. Gere o cliente Prisma: `npm run db:generate --workspace @ived/api`.
+4. Aplique a migração local: `npm run db:migrate --workspace @ived/api`.
+5. Provisione a instituição e o primeiro administrador conforme [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
+6. Inicie frontend e API com `npm run dev`.
 
-## Próximas decisões técnicas
+## Segurança e operação
 
-Antes de implementar a aplicação, devem ser confirmados:
-1. Stack frontend e backend.
-2. Banco de dados e provedor de autenticação.
-3. Hospedagem, domínio e ambientes.
-4. Regras acadêmicas, catálogo de cursos e processo de matrícula.
-5. Identidade visual e conteúdo institucional.
+- Nunca versione senhas, tokens ou credenciais.
+- Toda operação acadêmica valida a instituição associada à sessão.
+- A API valida perfil e relações entre curso, disciplina, turma, professor e aluno.
+- Faça backup do banco antes de migrações em ambientes com dados.
+- A migração versionada ainda precisa ser aplicada e validada em banco de desenvolvimento/homologação.
+- Envio de convites por e-mail, testes automatizados de integração, observabilidade e implantação de produção ainda estão pendentes.
 
-## Segurança e privacidade
-
-A plataforma deverá aplicar autorização no servidor, proteção de dados acadêmicos e pessoais, sessões seguras, armazenamento adequado de senhas, trilhas de auditoria e controles compatíveis com a LGPD.
-
-Nenhuma senha, chave privada, token de acesso ou credencial de produção deve ser versionada neste repositório.
-
-## Desenvolvimento
-
-Toda implementação deve ser feita em branches de trabalho, com commits pequenos, documentação, testes e revisão antes de integrar à branch principal.
+A implementação segue em branch de desenvolvimento; a branch `main` não deve ser alterada sem autorização.
