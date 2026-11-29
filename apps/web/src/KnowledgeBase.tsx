@@ -63,6 +63,16 @@ export default function KnowledgeBase({ classId, canManage }: { classId: string;
     } catch (e) { setError(e instanceof Error ? e.message : "Falha ao atualizar publicação."); }
     finally { setBusy(false); }
   }
+  async function reindex() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(API + "/api/knowledge/classes/" + classId + "/reindex", { method: "POST", credentials: "include" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível gerar os embeddings.");
+      setNotice(data.remaining > 0 ? `${data.indexed} trechos indexados semanticamente. Restam ${data.remaining}; execute novamente para continuar.` : `${data.indexed} trechos indexados. A base está atualizada semanticamente.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Falha ao indexar materiais existentes."); }
+    finally { setBusy(false); }
+  }
   async function remove(documentId: string) {
     if (!window.confirm("Excluir este material e seus trechos indexados? Esta ação não pode ser desfeita.")) return;
     setBusy(true); setError(""); setNotice("");
@@ -86,7 +96,7 @@ export default function KnowledgeBase({ classId, canManage }: { classId: string;
       <button className="button button-primary" disabled={busy || !file}>{busy ? "Processando material..." : "Processar e adicionar à biblioteca"}</button>
       <small className="knowledge-privacy">O arquivo original não é mantido nesta versão. O texto extraído e seus trechos são armazenados no banco de dados do IVED.</small>
     </form>}
-    <section className="knowledge-list"><div className="panel-heading"><div><span className="eyebrow">ACERVO DA TURMA</span><h3>Materiais disponíveis <span className="knowledge-count">{documents.length}</span></h3></div><button type="button" className="text-action" onClick={() => void load()}>Atualizar</button></div>
+    <section className="knowledge-list"><div className="panel-heading"><div><span className="eyebrow">ACERVO DA TURMA</span><h3>Materiais disponíveis <span className="knowledge-count">{documents.length}</span></h3></div><div className="knowledge-list-tools">{canManage && <button type="button" className="text-action" disabled={busy} onClick={() => void reindex()}>Indexar materiais anteriores</button>}<button type="button" className="text-action" onClick={() => void load()}>Atualizar</button></div></div>
       {documents.length === 0 ? <div className="knowledge-empty"><span>▤</span><strong>Nenhum material na biblioteca</strong><p>{canManage ? "Adicione o primeiro PDF, DOCX ou texto para ampliar a base de conhecimento do TutorIA." : "O professor ainda não disponibilizou materiais complementares para o TutorIA."}</p></div> :
         <div className="knowledge-documents">{documents.map((item) => <article className="knowledge-document" key={item.id}><div className="knowledge-file-icon">{item.mimeType === "application/pdf" ? "PDF" : item.mimeType.includes("wordprocessing") ? "DOCX" : item.mimeType === "text/markdown" ? "MD" : "TXT"}</div><div className="knowledge-document-info"><strong>{item.title}</strong><span>{item.originalName} · {formatSize(item.sizeBytes)} · {item._count?.chunks ?? 0} trechos</span><small>Adicionado em {new Date(item.createdAt).toLocaleDateString("pt-BR")}{item.uploadedBy?.name ? " por " + item.uploadedBy.name : ""}</small></div><span className={item.isPublished ? "knowledge-published" : "knowledge-draft"}>{item.isPublished ? "Publicado" : "Rascunho"}</span>{canManage && <div className="knowledge-actions"><button type="button" className="button button-outline" disabled={busy} onClick={() => void changePublication(item.id, item.isPublished)}>{item.isPublished ? "Retirar" : "Publicar"}</button><button type="button" className="text-action danger-text" disabled={busy} onClick={() => void remove(item.id)}>Excluir</button></div>}</article>)}</div>}
     </section>
