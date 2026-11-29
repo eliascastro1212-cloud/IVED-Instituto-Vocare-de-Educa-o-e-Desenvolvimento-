@@ -308,6 +308,20 @@ const slugFromTitle = (value: string) => value.normalize("NFD").replace(/[\u0300
 const auditAcademic = (tx: Prisma.TransactionClient, actorId: string, action: string, entityType: string, entityId: string, metadata?: Record<string, unknown>) =>
   tx.auditEvent.create({ data: { actorId, action, entityType, entityId, ...(metadata ? { metadata: metadata as Prisma.InputJsonObject } : {}) } });
 
+
+app.get("/api/academic/people", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
+  try {
+    const parsed = z.enum(["STUDENT", "TEACHER"]).optional().safeParse(req.query.role);
+    if (!parsed.success) { res.status(400).json({ error: "Perfil de usuário inválido." }); return; }
+    const people = await prisma.user.findMany({
+      where: { institutionId: req.authUser!.institutionId, status: UserStatus.ACTIVE, role: parsed.data ? parsed.data as UserRole : { in: [UserRole.STUDENT, UserRole.TEACHER] } },
+      select: { id: true, name: true, email: true, role: true },
+      orderBy: { name: "asc" }, take: 500,
+    });
+    res.json({ people });
+  } catch (error) { next(error); }
+});
+
 app.get("/api/academic/courses", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
   try {
     const courses = await prisma.course.findMany({
