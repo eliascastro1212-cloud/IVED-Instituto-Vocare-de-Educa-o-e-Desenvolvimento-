@@ -12,7 +12,10 @@
     "db:studio": "prisma studio",
     "db:bootstrap": "tsx src/scripts/provision.ts",
     "test": "tsx --test src/*.test.ts",
-    "evaluate:tutor": "tsx src/scripts/evaluate-tutor.ts"
+    "evaluate:tutor": "tsx src/scripts/evaluate-tutor.ts",
+    "dev:test": "node --env-file=.env.test --import tsx src/server.ts",
+    "db:generate:test": "node --env-file=.env.test ../../node_modules/prisma/build/index.js generate --schema prisma/schema.prisma",
+    "db:migrate:test": "node --env-file=.env.test ../../node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
