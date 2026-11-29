@@ -2,7 +2,7 @@
 
 ## 1. Situação do repositório
 
-Na auditoria inicial, a branch `main` contém somente o README padrão do Google AI Studio. Não há aplicação, componentes, rotas, API, banco de dados, testes ou configuração de implantação versionados. Portanto, ainda não existe autenticação implementada a ser descrita ou preservada.
+A branch de desenvolvimento contém uma aplicação React/TypeScript, API Express/TypeScript, modelo PostgreSQL com Prisma, autenticação por sessão e painel administrativo. A branch `main` permanece separada e não foi alterada. O núcleo acadêmico implementado nesta fase abrange cursos, disciplinas, turmas e matrículas.
 
 ## 2. Objetivo do produto
 
@@ -99,7 +99,7 @@ Implementar requerimentos, documentos, relatórios, notificações e auditoria.
 ### Fase 6 — Homologação e produção
 Testes funcionais, segurança, acessibilidade, carga, backup/restore e implantação monitorada.
 
-## 9. Decisões pendentes antes da implementação de código
+## 9. Decisões pendentes para as próximas fases
 
 - Stack frontend/backend e runtime.
 - Banco de dados e serviço de autenticação.
