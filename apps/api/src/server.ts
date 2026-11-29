@@ -7,7 +7,7 @@ import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import argon2 from "argon2";
 import { z } from "zod";
-import { PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus } from "@prisma/client";
 
 const app = express();
 const prisma = new PrismaClient();
@@ -305,8 +305,8 @@ app.patch("/api/admin/users/:userId/status", authenticate, requireRoles(UserRole
 const academicManagers = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.SECRETARY, UserRole.COORDINATOR] as const;
 const academicAccess = requireRoles(...academicManagers);
 const slugFromTitle = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
-const auditAcademic = (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], actorId: string, action: string, entityType: string, entityId: string, metadata?: Record<string, unknown>) =>
-  tx.auditEvent.create({ data: { actorId, action, entityType, entityId, metadata: metadata as object | undefined } });
+const auditAcademic = (tx: Prisma.TransactionClient, actorId: string, action: string, entityType: string, entityId: string, metadata?: Record<string, unknown>) =>
+  tx.auditEvent.create({ data: { actorId, action, entityType, entityId, ...(metadata ? { metadata: metadata as Prisma.InputJsonObject } : {}) } });
 
 app.get("/api/academic/courses", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
   try {
@@ -445,14 +445,15 @@ app.get("/api/academic/classes", authenticate, academicAccess, adminLimiter, asy
   } catch (error) { next(error); }
 });
 
-const classInput = z.object({
+const classInputShape = z.object({
   name: z.string().trim().min(2).max(140),
   courseId: z.string().min(1),
   subjectId: z.string().min(1).nullable().optional(),
   teacherId: z.string().min(1).nullable().optional(),
   startsAt: z.string().datetime().nullable().optional(),
   endsAt: z.string().datetime().nullable().optional(),
-}).refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), { message: "A data final deve ser posterior à inicial." });
+});
+const classInput = classInputShape.refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), { message: "A data final deve ser posterior à inicial." });
 
 async function validateClassRelations(institutionId: string, data: z.infer<typeof classInput>) {
   const course = await prisma.course.findFirst({ where: { id: data.courseId, institutionId } });
@@ -496,7 +497,7 @@ app.patch("/api/academic/classes/:classId", authenticate, academicAccess, adminL
     const classId = String(req.params.classId);
     const current = await prisma.classGroup.findFirst({ where: { id: classId, institutionId: req.authUser!.institutionId } });
     if (!current) { res.status(404).json({ error: "Turma não encontrada." }); return; }
-    const parsed = classInput.partial().refine((data) => Object.keys(data).length > 0).safeParse(req.body);
+    const parsed = classInputShape.partial().refine((data) => Object.keys(data).length > 0).refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), { message: "A data final deve ser posterior à inicial." }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: "Nenhuma alteração válida foi informada." }); return; }
     const merged = { ...current, ...parsed.data, startsAt: parsed.data.startsAt === undefined ? current.startsAt?.toISOString() ?? null : parsed.data.startsAt, endsAt: parsed.data.endsAt === undefined ? current.endsAt?.toISOString() ?? null : parsed.data.endsAt, subjectId: parsed.data.subjectId === undefined ? current.subjectId : parsed.data.subjectId, teacherId: parsed.data.teacherId === undefined ? current.teacherId : parsed.data.teacherId };
     const relationError = await validateClassRelations(req.authUser!.institutionId, merged as z.infer<typeof classInput>);
