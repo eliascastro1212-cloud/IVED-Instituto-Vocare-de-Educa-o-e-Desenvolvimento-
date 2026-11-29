@@ -5,10 +5,31 @@ datasource db {
   provider = "postgresql"
   url = env("DATABASE_URL")
 }
-enum UserRole { SUPER_ADMIN ADMIN SECRETARY COORDINATOR TEACHER STUDENT }
-enum UserStatus { INVITED ACTIVE SUSPENDED DISABLED }
-enum CourseStatus { DRAFT PUBLISHED ARCHIVED }
-enum EnrollmentStatus { PENDING ACTIVE COMPLETED CANCELLED }
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  SECRETARY
+  COORDINATOR
+  TEACHER
+  STUDENT
+}
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+enum EnrollmentStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
 model Institution {
   id String @id @default(cuid())
   name String
@@ -32,6 +53,7 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sessions Session[]
+  passwordResetTokens PasswordResetToken[]
   taughtClasses ClassGroup[] @relation("ClassTeacher")
   enrollments Enrollment[]
   auditEvents AuditEvent[] @relation("AuditActor")
@@ -107,6 +129,7 @@ model Enrollment {
 model PasswordResetToken {
   id String @id @default(cuid())
   userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String @unique
   expiresAt DateTime
   usedAt DateTime?
