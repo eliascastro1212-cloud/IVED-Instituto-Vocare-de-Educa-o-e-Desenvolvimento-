@@ -630,7 +630,7 @@ app.get("/api/learning/classes/:classId/content", authenticate, requireRoles(...
     const isStudent = req.authUser!.role === UserRole.STUDENT;
     const units = await prisma.learningUnit.findMany({
       where: { classId, institutionId: req.authUser!.institutionId, ...(isStudent ? { isPublished: true } : {}) },
-      include: { lessons: { where: isStudent ? { isPublished: true } : {}, include: { materials: true }, orderBy: { position: "asc" } } },
+      include: { lessons: { where: isStudent ? { isPublished: true } : {}, include: { materials: true, progress: isStudent ? { where: { studentId: req.authUser!.id }, select: { completedAt: true } } : false }, orderBy: { position: "asc" } } },
       orderBy: { position: "asc" },
     });
     res.json({ units });
@@ -730,7 +730,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
       institutionId: user.institutionId,
       ...(query.data.classId ? { id: query.data.classId } : {}),
       ...(user.role === UserRole.TEACHER ? { teacherId: user.id } : {}),
-      ...(user.role === UserRole.STUDENT ? { enrollments: { some: { studentId: user.id, status: EnrollmentStatus.ACTIVE } } } : {}),
+      ...(user.role === UserRole.STUDENT ? { enrollments: { some: { studentId: user.id, status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } } } } : {}),
     };
     const groups = await prisma.classGroup.findMany({
       where: classWhere,
@@ -753,7 +753,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
           where: { isPublished: true },
           include: {
             submissions: {
-              where: { status: SubmissionStatus.GRADED, ...(user.role === UserRole.STUDENT ? { studentId: user.id } : {}) },
+              where: user.role === UserRole.STUDENT ? { studentId: user.id } : {},
               orderBy: [{ attempt: "desc" }],
               include: { student: { select: { id: true, name: true } } },
             },
@@ -772,28 +772,25 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
       const publishedLessonCount = publishedLessons.length;
       const students = group.enrollments.map((enrollment) => {
         const assessmentGrades = group.assessments.map((assessment) => {
-          const submission = assessment.submissions.find((item) => item.studentId === enrollment.studentId);
-          const grade = submission?.score == null ? null : Math.round((submission.score / assessment.totalPoints) * 1000) / 100;
-          return { assessmentId: assessment.id, title: assessment.title, totalPoints: assessment.totalPoints, weight: assessment.weight, score: submission?.score ?? null, grade, status: submission ? "GRADED" : "PENDING", submittedAt: submission?.submittedAt ?? null, gradedAt: submission?.gradedAt ?? null, feedback: submission?.feedback ?? null };
+          const attempts = assessment.submissions.filter((item) => item.studentId === enrollment.studentId);
+          const submission = attempts[0];
+          const grade = submission?.status === SubmissionStatus.GRADED && submission.score != null ? Math.round((submission.score / assessment.totalPoints) * 1000) / 100 : null;
+          return { assessmentId: assessment.id, title: assessment.title, totalPoints: assessment.totalPoints, weight: assessment.weight, score: submission?.score ?? null, grade, status: submission?.status ?? "PENDING", attemptHistory: attempts.map((item) => ({ attempt: item.attempt, status: item.status, score: item.score, submittedAt: item.submittedAt, gradedAt: item.gradedAt })), submittedAt: submission?.submittedAt ?? null, gradedAt: submission?.gradedAt ?? null, feedback: submission?.feedback ?? null };
         });
         const graded = assessmentGrades.filter((item) => item.grade !== null);
         const totalWeight = graded.reduce((sum, item) => sum + item.weight, 0);
         const average = totalWeight ? Math.round(graded.reduce((sum, item) => sum + (item.grade! * item.weight), 0) / totalWeight * 100) / 100 : null;
         const hasPending = assessmentGrades.some((item) => item.status === "PENDING");
         const status = average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
-        const completedLessons = user.role === UserRole.STUDENT
-          ? publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length
-          : 0;
-        const progressPercent = user.role === UserRole.STUDENT
-          ? (publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0)
-          : null;
+        const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
+        const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
         const allAssessmentsGraded = assessmentGrades.every((item) => item.status === "GRADED");
         const academicApproved = group.assessments.length === 0 || (average !== null && average >= passingAverage && allAssessmentsGraded);
         const eligibleForCertificate = (progressPercent ?? 0) >= completionRequiredPercent && academicApproved;
         return {
           enrollmentId: enrollment.id, student: enrollment.student, enrollmentStatus: enrollment.status,
           average, status, passingAverage, recoveryMinimum, assessmentGrades,
-          completedLessons: user.role === UserRole.STUDENT ? completedLessons : null,
+          completedLessons,
           totalLessons: publishedLessonCount, progressPercent,
           certificate: enrollment.certificate,
           eligibleForCertificate,
@@ -811,7 +808,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
           failed: students.filter((student) => student.status === "FAILED").length,
           awaitingGrades: students.filter((student) => student.status === "AWAITING_GRADES" || student.status === "IN_PROGRESS").length,
           classAverage: classGrades.length ? Math.round(classGrades.reduce((sum, student) => sum + student.average!, 0) / classGrades.length * 100) / 100 : null,
-          completionAverage: user.role === UserRole.STUDENT ? students[0]?.progressPercent ?? 0 : null,
+          completionAverage: students.length ? Math.round(students.reduce((sum, student) => sum + student.progressPercent, 0) / students.length) : 0,
         },
         students,
       };
