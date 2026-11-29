@@ -747,7 +747,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         },
         learningUnits: {
           where: { isPublished: true },
-          include: { lessons: { where: { isPublished: true }, select: { id: true, title: true, unitId: true, progress: { where: { studentId: user.role === UserRole.STUDENT ? user.id : "__none__" }, select: { studentId: true, completedAt: true } } } } },
+          include: { lessons: { where: { isPublished: true }, select: { id: true, title: true, unitId: true, progress: { where: user.role === UserRole.STUDENT ? { studentId: user.id } : {}, select: { studentId: true, completedAt: true } } } } },
         },
         assessments: {
           where: { isPublished: true },
