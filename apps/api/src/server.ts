@@ -11,7 +11,7 @@ import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { embedTexts, embeddingModel } from "./knowledge-embeddings.js";
 import { rankKnowledgeChunks } from "./knowledge-retrieval.js";
-import { calculateWeightedAverage, resolveAcademicStatus, isEligibleForCertificate } from "./academic-rules.js";
+import { calculateWeightedAverage, resolveAcademicStatus, isEligibleForCertificate, isAllowedEnrollmentTransition } from "./academic-rules.js";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -580,7 +580,7 @@ app.patch("/api/academic/enrollments/:enrollmentId", authenticate, academicAcces
     if (!parsed.success) { res.status(400).json({ error: "Situação de matrícula inválida. A conclusão acadêmica ocorre somente após a emissão do certificado." }); return; }
     const current = await prisma.enrollment.findFirst({ where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId } } });
     if (!current) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
-    if (current.status === EnrollmentStatus.COMPLETED) { res.status(409).json({ error: "Matrículas concluídas não podem ser alteradas por este fluxo." }); return; }
+    if (!isAllowedEnrollmentTransition(current.status, parsed.data.status)) { res.status(409).json({ error: "Matrículas concluídas não podem ser alteradas por este fluxo." }); return; }
     const updated = await prisma.$transaction(async (tx) => {
       const value = await tx.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, completedAt: parsed.data.status === EnrollmentStatus.COMPLETED ? new Date() : null } });
       await auditAcademic(tx, req.authUser!.id, "ENROLLMENT_STATUS_CHANGED", "Enrollment", value.id, { from: current.status, to: value.status });
