@@ -25,6 +25,8 @@ jobs:
         run: npm run db:generate --workspace @ived/api
         env:
           DATABASE_URL: postgresql://ived:ci-password@localhost:5432/ived?schema=public
+      - name: TutorIA retrieval tests
+        run: npm run test --workspace @ived/api
       - name: Typecheck
         run: npm run typecheck
       - name: Build
