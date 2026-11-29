@@ -81,6 +81,7 @@ model User {
   taughtClasses ClassGroup[] @relation("ClassTeacher")
   enrollments Enrollment[]
   auditEvents AuditEvent[] @relation("AuditActor")
+  tutorQualityRuns TutorEvaluationRun[] @relation("TutorQualityCreator")
   gradedSubmissions AssessmentSubmission[] @relation("SubmissionGrader")
   assessmentSubmissions AssessmentSubmission[] @relation("SubmissionStudent")
   uploadedKnowledgeDocuments KnowledgeDocument[] @relation("KnowledgeUploader")
@@ -142,6 +143,7 @@ model ClassGroup {
   learningUnits LearningUnit[]
   assessments Assessment[]
   knowledgeDocuments KnowledgeDocument[]
+  tutorQualityRuns TutorEvaluationRun[]
   @@unique([courseId, name])
   @@index([institutionId, courseId])
   @@index([teacherId])
@@ -300,6 +302,51 @@ model AuditEvent {
   createdAt DateTime @default(now())
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
+}
+
+
+model TutorEvaluationRun {
+  id String @id @default(cuid())
+  institutionId String
+  classId String
+  class ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy User @relation("TutorQualityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  model String
+  promptVersion String @default("live-eval-v1")
+  embeddingModel String?
+  corpusVersion String?
+  totalCases Int
+  passedCases Int
+  averageGrounding Float
+  averageRelevance Float
+  averagePedagogicalClarity Float
+  averageHallucinationRisk Float
+  citationValidityRate Float
+  abstentionAccuracy Float
+  passRate Float
+  createdAt DateTime @default(now())
+  cases TutorEvaluationCase[]
+  @@index([institutionId, createdAt])
+  @@index([institutionId, classId, createdAt])
+  @@index([model, createdAt])
+}
+model TutorEvaluationCase {
+  id String @id @default(cuid())
+  runId String
+  run TutorEvaluationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  caseKey String
+  factualGrounding Int
+  relevance Int
+  pedagogicalClarity Int
+  hallucinationRisk Int
+  citationsValid Boolean
+  citationCount Int
+  sourceCount Int
+  abstentionAppropriate Boolean
+  passed Boolean
+  failureCodes String[] @default([])
+  @@index([runId, passed])
 }
 
 model KnowledgeDocument {
