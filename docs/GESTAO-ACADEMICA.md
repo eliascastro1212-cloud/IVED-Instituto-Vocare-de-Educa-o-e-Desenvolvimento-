@@ -319,3 +319,56 @@ A migração não é aplicada automaticamente pelo código. Antes de homologaç�
 - A versão do prompt e do corpus é registrada para rastreabilidade, mas alterações nessas versões precisam atualizar os identificadores no backend.
 - As notas do avaliador de IA são estimativas e exigem interpretação pedagógica humana.
 - Não há ainda gráficos temporais avançados, alertas automáticos ou exportação PDF.
+
+
+## Sistema de Desempenho e Acompanhamento Acadêmico
+
+O módulo consolida boletim individual, notas, histórico de tentativas, médias ponderadas, situação acadêmica, indicadores da turma, progresso por unidade/aula e emissão de certificados.
+
+### Regras de cálculo
+
+- Cada avaliação possui pontuação total e peso acadêmico (padrão 1; configurável ao criar a avaliação).
+- A nota é normalizada para escala de 0 a 10: `(pontuação obtida / pontuação total) × 10`.
+- A média é ponderada pelas avaliações corrigidas: `Σ(nota × peso) / Σ(peso)`.
+- Tentativas são exibidas no histórico; para a média e a situação, considera-se a tentativa mais recente. Se a tentativa mais recente ainda estiver aguardando correção, o aluno permanece em andamento e não recebe aprovação final.
+- As regras por turma são configuráveis: média de aprovação (padrão 7,0), limite inferior da recuperação (padrão 4,0) e percentual mínimo de conclusão da trilha (padrão 100%).
+- Situação: aprovado quando média >= aprovação; recuperação quando média >= mínimo de recuperação e < aprovação; reprovado quando abaixo do mínimo. Sem avaliações publicadas, a situação acadêmica é considerada aprovada, sujeita à conclusão da trilha. Notas ainda pendentes impedem a situação final.
+- O indicador de média da turma considera estudantes com notas e sem avaliações pendentes; progresso médio é calculado sobre aulas publicadas.
+
+### Progresso e certificado
+
+- Alunos podem marcar uma aula publicada como concluída; o progresso é registrado por aluno/aula e não pode ser atribuído a outro estudante.
+- O percentual da trilha é calculado com base nas aulas publicadas de unidades publicadas; o painel detalha o percentual por unidade.
+- A emissão exige o percentual mínimo de conclusão e, quando houver avaliações publicadas, todas as avaliações precisam ter tentativa mais recente corrigida e média final igual ou superior à média de aprovação.
+- O certificado registra nome do estudante e título do curso como fotografia dos dados no momento da emissão, data e código aleatório de validação.
+- A validação pública está disponível em `GET /api/academic/certificates/:verificationCode`.
+- A emissão conclui a matrícula. Certificados existentes são preservados e não são duplicados.
+
+### Endpoints
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/academic/performance?classId=...` | Boletim, histórico, indicadores e progresso por unidade |
+| PATCH | `/api/academic/classes/:classId/settings` | Configurar média, recuperação e conclusão |
+| POST | `/api/learning/lessons/:lessonId/progress` | Registrar conclusão de aula pelo próprio aluno |
+| POST | `/api/academic/enrollments/:enrollmentId/certificate` | Validar requisitos e emitir certificado |
+| GET | `/api/academic/certificates/:verificationCode` | Verificar autenticidade do certificado |
+
+### Migração
+
+Aplicar a migração `20261129020000_academic_performance_tracking` após backup e validação do ambiente:
+
+```bash
+npm run db:generate --workspace @ived/api
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+```
+
+A migração adiciona peso às avaliações e cria as tabelas de regras acadêmicas, progresso e certificados. Não é aplicada automaticamente pelo código.
+
+### Limitações da versão inicial
+
+- A média considera avaliações publicadas e a tentativa mais recente; não há períodos letivos/bimestres nem fechamento de diário por período.
+- Frequência presencial, faltas e presença em aulas síncronas não estão incluídas; o progresso mede conclusão de conteúdo publicado.
+- O certificado é uma visualização imprimível/gerável em PDF pelo navegador; não inclui assinatura digital ICP-Brasil, QR Code ou integração com autoridade certificadora.
+- Não há ainda envio automático de certificados por e-mail nem painel de auditoria de alterações de notas.
+- O painel e as rotas dependem da aplicação da migração e de validação em ambiente com PostgreSQL/Prisma.
