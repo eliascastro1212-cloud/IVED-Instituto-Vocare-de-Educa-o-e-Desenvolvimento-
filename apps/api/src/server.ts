@@ -871,7 +871,7 @@ app.post("/api/tutor/assessment-draft", authenticate, requireRoles(...learningEd
       "Retorne somente JSON válido, sem Markdown, seguindo exatamente este formato:",
       '{"title":"...","instructions":"...","learningObjectives":["..."],"questions":[{"prompt":"...","type":"SINGLE_CHOICE|TRUE_FALSE|ESSAY","points":1,"options":[{"label":"...","isCorrect":false}],"expectedAnswer":"...","rubric":[{"criterion":"...","description":"...","points":1}],"commentedAnswer":"...","sourceReference":"unidade/aula/trecho do material"}]}',
       "Regras: total de pontos distribuído igualmente ou proporcionalmente; questão SINGLE_CHOICE tem exatamente cinco alternativas, uma correta e quatro distratores plausíveis; TRUE_FALSE tem duas alternativas ('Verdadeiro' e 'Falso') e exatamente uma correta; ESSAY não tem opções e deve incluir expectedAnswer e rubrica com critérios/pontos; estudo de caso deve ser convertido em questão ESSAY com caso integralmente fundamentado no material. O gabarito comentado, expectedAnswer e rubrica são confidenciais e destinados somente ao professor.",
-      "Nível: " + parsed.data.difficulty + ". Formato: " + parsed.data.format + ". Quantidade: " + parsed.data.questionCount + ".",
+      "Nível: " + parsed.data.difficulty + ". Formato: " + parsed.data.format + ". Quantidade: " + parsed.data.questionCount + ". Para MULTIPLE_CHOICE, todas as questões devem ser SINGLE_CHOICE; para TRUE_FALSE, todas TRUE_FALSE; para ESSAY e CASE_STUDY, todas ESSAY; para MIXED, varie os tipos conforme o material e os objetivos.",
       "Título solicitado: " + parsed.data.title,
       "Orientações adicionais: " + (parsed.data.instructions || "Nenhuma."),
       "Curso: " + context.courseTitle + ". Disciplina: " + (context.subjectTitle || "Não especificada") + ". Turma: " + context.className + ".",
@@ -899,7 +899,9 @@ app.post("/api/tutor/assessment-draft", authenticate, requireRoles(...learningEd
         sourceReference: z.string(),
       })).min(1).max(20),
     }).safeParse(draft);
+    const expectedType = parsed.data.format === "MULTIPLE_CHOICE" ? "SINGLE_CHOICE" : parsed.data.format === "TRUE_FALSE" ? "TRUE_FALSE" : parsed.data.format === "ESSAY" || parsed.data.format === "CASE_STUDY" ? "ESSAY" : null;
     if (!valid.success || valid.data.questions.length !== parsed.data.questionCount || valid.data.questions.some((q) =>
+      (expectedType !== null && q.type !== expectedType) ||
       (q.type === "SINGLE_CHOICE" && (q.options.length !== 5 || q.options.filter((o) => o.isCorrect).length !== 1)) ||
       (q.type === "TRUE_FALSE" && (q.options.length !== 2 || q.options.filter((o) => o.isCorrect).length !== 1)) ||
       (q.type === "ESSAY" && q.options.length !== 0)
