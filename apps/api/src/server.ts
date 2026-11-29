@@ -264,7 +264,7 @@ app.patch("/api/admin/users/:userId/status", authenticate, requireRoles(UserRole
     const target = await prisma.user.findFirst({
       where: { id: req.params.userId, institutionId: req.authUser!.institutionId },
     });
-    if (!target || target.role === UserRole.ADMIN || target.role === UserRole.SUPER_ADMIN) {
+    if (!target || target.status === UserStatus.INVITED || target.role === UserRole.ADMIN || target.role === UserRole.SUPER_ADMIN) {
       res.status(404).json({ error: "Usuário não encontrado ou fora do escopo de gerenciamento." });
       return;
     }
