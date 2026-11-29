@@ -38,6 +38,8 @@ O ambiente de homologação usa um serviço e volume Docker próprios, sem compa
 - API de testes: porta `3334`; frontend de testes: origem `http://localhost:5174`.
 - Configuração de exemplo: copie `apps/api/.env.test.example` para `apps/api/.env.test` e ajuste a senha para coincidir com `IVED_TEST_POSTGRES_PASSWORD` usada pelo Compose.
 
+Primeiro, copie `apps/api/.env.test.example` para `apps/api/.env.test`. O arquivo real é ignorado pelo Git. Altere a senha de teste se desejar; mantenha o mesmo valor em `IVED_TEST_POSTGRES_PASSWORD` e na URL `DATABASE_URL`.
+
 Subir e parar o banco:
 
 ```bash
@@ -48,21 +50,17 @@ npm run test:db:down
 Aguarde o healthcheck ficar saudável. No PowerShell, configure a conexão para os comandos Prisma e a API:
 
 ```powershell
-$env:DATABASE_URL = "postgresql://ived_test:ived_test_only_change_me@localhost:55432/ived_test?schema=public"
-$env:PORT = "3334"
-$env:WEB_ORIGIN = "http://localhost:5174"
-npm run db:generate --workspace @ived/api
-npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+npm run db:generate:test --workspace @ived/api
+npm run db:migrate:test --workspace @ived/api
+npm run dev:test --workspace @ived/api
 ```
 
 No Bash:
 
 ```bash
-export DATABASE_URL="postgresql://ived_test:ived_test_only_change_me@localhost:55432/ived_test?schema=public"
-export PORT=3334
-export WEB_ORIGIN="http://localhost:5174"
-npm run db:generate --workspace @ived/api
-npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+npm run db:generate:test --workspace @ived/api
+npm run db:migrate:test --workspace @ived/api
+npm run dev:test --workspace @ived/api
 ```
 
 Para executar testes unitários, typecheck e build:
