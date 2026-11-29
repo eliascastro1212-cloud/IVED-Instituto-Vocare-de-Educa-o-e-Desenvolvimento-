@@ -12,7 +12,8 @@ type DraftQuestion = {
   commentedAnswer: string;
   sourceReference: string;
 };
-type Draft = { title: string; instructions: string; learningObjectives: string[]; questions: DraftQuestion[] };
+export type TutorAssessmentDraft = { title: string; instructions: string; learningObjectives: string[]; questions: DraftQuestion[] };
+type Draft = TutorAssessmentDraft;
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 async function post<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(API + path, {
@@ -23,7 +24,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   if (!response.ok) throw new Error(data.error ?? "Não foi possível concluir a solicitação.");
   return data as T;
 }
-export default function TutorIA({ classId, role }: { classId: string; role: Role }) {
+export default function TutorIA({ classId, role, onUseDraft }: { classId: string; role: Role; onUseDraft?: (draft: TutorAssessmentDraft) => void }) {
   const canCreate = role !== "STUDENT";
   const [mode, setMode] = useState<"STUDY" | "PRACTICE" | "EXAM">("STUDY");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -84,7 +85,7 @@ export default function TutorIA({ classId, role }: { classId: string; role: Role
         <button className="button button-primary button-wide" disabled={busy}>✦ Gerar avaliação com TutorIA</button>
       </form>
       {warning && <div className="alert alert-success">{warning}</div>}
-      {draft && <div className="tutoria-draft"><div className="tutoria-draft-head"><span className="eyebrow">RASCUNHO PARA REVISÃO DOCENTE</span><button type="button" className="button button-outline" onClick={() => void navigator.clipboard.writeText(JSON.stringify(draft, null, 2))}>Copiar JSON</button></div><h3>{draft.title}</h3><p>{draft.instructions}</p><strong>Objetivos de aprendizagem</strong><ul>{draft.learningObjectives.map((item, i) => <li key={i}>{item}</li>)}</ul>
+      {draft && <div className="tutoria-draft"><div className="tutoria-draft-head"><span className="eyebrow">RASCUNHO PARA REVISÃO DOCENTE</span><div><button type="button" className="button button-outline" onClick={() => void navigator.clipboard.writeText(JSON.stringify(draft, null, 2))}>Copiar JSON</button>{onUseDraft && <button type="button" className="button button-primary" onClick={() => onUseDraft(draft)}>Usar no criador de avaliações</button>}</div></div><h3>{draft.title}</h3><p>{draft.instructions}</p><strong>Objetivos de aprendizagem</strong><ul>{draft.learningObjectives.map((item, i) => <li key={i}>{item}</li>)}</ul>
         {draft.questions.map((q, i) => <article className="tutoria-draft-question" key={i}><strong>Questão {i + 1} · {q.points} ponto(s)</strong><p>{q.prompt}</p>{q.options.map((option, j) => <div className={option.isCorrect ? "tutoria-option correct" : "tutoria-option"} key={j}>{String.fromCharCode(65 + j)}. {option.label}{option.isCorrect ? " ✓" : ""}</div>)}<details><summary>Gabarito comentado e critérios de correção</summary><p>{q.commentedAnswer}</p>{q.expectedAnswer && <p><strong>Resposta esperada:</strong> {q.expectedAnswer}</p>}{q.rubric.map((r, j) => <p key={j}><strong>{r.criterion} ({r.points}):</strong> {r.description}</p>)}</details><small>Referência: {q.sourceReference}</small></article>)}
       </div>}
     </aside>}
