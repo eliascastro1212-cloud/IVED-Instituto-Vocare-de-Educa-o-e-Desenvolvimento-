@@ -514,6 +514,7 @@ app.patch("/api/academic/classes/:classId", authenticate, academicAccess, adminL
     const parsed = classInputShape.partial().refine((data) => Object.keys(data).length > 0).refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), { message: "A data final deve ser posterior à inicial." }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: "Nenhuma alteração válida foi informada." }); return; }
     const merged = { ...current, ...parsed.data, startsAt: parsed.data.startsAt === undefined ? current.startsAt?.toISOString() ?? null : parsed.data.startsAt, endsAt: parsed.data.endsAt === undefined ? current.endsAt?.toISOString() ?? null : parsed.data.endsAt, subjectId: parsed.data.subjectId === undefined ? current.subjectId : parsed.data.subjectId, teacherId: parsed.data.teacherId === undefined ? current.teacherId : parsed.data.teacherId };
+    if (merged.startsAt && merged.endsAt && new Date(merged.endsAt) <= new Date(merged.startsAt)) { res.status(400).json({ error: "A data final deve ser posterior à inicial." }); return; }
     const relationError = await validateClassRelations(req.authUser!.institutionId, merged as z.infer<typeof classInput>);
     if (relationError) { res.status(400).json({ error: relationError }); return; }
     const updated = await prisma.$transaction(async (tx) => {
