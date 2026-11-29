@@ -4,7 +4,9 @@
   "private": true,
   "workspaces": ["apps/*"],
   "scripts": {
-    "dev": "concurrently \"npm:dev --workspace @ived/web\" \"npm:dev --workspace @ived/api\"",
+    "dev": "concurrently \"npm run dev --workspace @ived/web\" \"npm run dev --workspace @ived/api\"",
+    "dev:web": "npm run dev --workspace @ived/web",
+    "dev:api": "npm run dev --workspace @ived/api",
     "build": "npm run build --workspace @ived/web && npm run build --workspace @ived/api",
     "typecheck": "npm run typecheck --workspace @ived/web && npm run typecheck --workspace @ived/api"
   },
