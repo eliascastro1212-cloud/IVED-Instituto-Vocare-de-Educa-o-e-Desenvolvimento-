@@ -332,6 +332,8 @@ model KnowledgeChunk {
   position Int
   content String @db.Text
   tokenCount Int @default(0)
+  embedding Unsupported("vector(1536)")?
+  embeddingModel String?
   createdAt DateTime @default(now())
   @@unique([documentId, position])
   @@index([documentId, position])
