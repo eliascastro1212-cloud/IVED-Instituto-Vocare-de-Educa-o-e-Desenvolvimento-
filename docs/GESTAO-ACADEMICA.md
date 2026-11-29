@@ -238,3 +238,31 @@ npm run evaluate:tutor --workspace @ived/api -- artifacts/tutoria-evaluation.jso
 ```
 
 O conjunto atual é sintético e determinístico: não chama o provedor de IA, não gera custos e não comprova a qualidade de respostas reais. Os testes de resposta verificam exemplos controlados, não substituem avaliação humana nem testes ponta a ponta com o provedor. A próxima etapa é acrescentar corpus anonimizado e controlado por docentes, executar avaliações reais em ambiente de homologação e medir fidelidade/citações, abstenção, robustez a instruções maliciosas e isolamento entre instituições/turmas.
+
+
+## Avaliação real do TutorIA
+
+Professores e gestores com permissão de edição da turma podem executar avaliações controladas do TutorIA pelo endpoint autenticado `POST /api/tutor/evaluate`. Cada execução aceita de 1 a 6 casos, cada um com pergunta, resposta de referência docente, critérios opcionais e indicação de que a resposta correta deve ser uma abstenção.
+
+Para cada caso, a API recupera o contexto da turma, gera uma resposta com o modelo configurado em `TUTORAI_MODEL` e solicita um segundo julgamento automatizado. O relatório apresenta fundamentação factual, relevância, clareza pedagógica, risco de alucinação, validação das citações e taxa de aprovação. O evento de auditoria guarda apenas métricas agregadas e identificação da turma/modelo; respostas completas são devolvidas ao solicitante e não persistidas no banco.
+
+O endpoint usa duas chamadas ao provedor por caso (geração e julgamento), pode gerar custos e deve ser usado por docentes em ambiente controlado. O avaliador de IA é uma estimativa automatizada e não substitui revisão humana. As respostas de referência e critérios são fornecidos pelo docente; não são enviados ao modelo gerador, apenas ao avaliador.
+
+Exemplo de corpo:
+
+```json
+{
+  "classId": "ID_DA_TURMA",
+  "cases": [
+    {
+      "id": "conceito-01",
+      "question": "Explique o conceito central da unidade.",
+      "expectedAnswer": "Resposta de referência elaborada pelo docente.",
+      "evaluationCriteria": ["Precisão conceitual", "Aderência ao material"],
+      "shouldAbstain": false
+    }
+  ]
+}
+```
+
+A execução não grava conversas ou respostas dos estudantes. A recuperação de contexto continua limitada à instituição e turma autorizadas e respeita o acesso a rascunhos permitido ao professor.
