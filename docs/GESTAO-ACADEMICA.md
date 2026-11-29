@@ -213,3 +213,28 @@ A recuperação semântica respeita os mesmos filtros de instituição, turma, s
 - Documentos já existentes antes da ativação do pgvector não recebem embeddings retroativamente nesta entrega; permanecem pesquisáveis lexicalmente até serem reprocessados. OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono continuam como evoluções recomendadas.
 - O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta. O endpoint de reindexação processa até 500 trechos por chamada e informa quantos ainda faltam.
 - As migrações `20261128230000_tutor_knowledge_base` e `20261128233000_tutor_semantic_rag` devem ser aplicadas em ordem. A segunda instala a extensão pgvector, cria a coluna vetorial de 1.536 dimensões e o índice HNSW. O banco precisa permitir `CREATE EXTENSION vector`; a imagem Docker local foi alterada para `pgvector/pgvector:pg16`.
+
+
+## Laboratório de Avaliação do TutorIA
+
+A API inclui um conjunto determinístico de avaliação da recuperação híbrida e de contratos básicos de resposta:
+
+- Casos de referência com consultas, trechos candidatos, IDs esperados e ranking semântico simulado.
+- Métricas Recall@K, Precision@K, MRR (Mean Reciprocal Rank) e Hit Rate@K.
+- Verificações de contrato para frases obrigatórias/proibidas e comportamento esperado de abstenção em respostas de exemplo.
+- Relatório JSON por caso e agregado, adequado para comparação entre alterações do algoritmo.
+
+Na raiz do monorepo, execute:
+
+```bash
+npm run test --workspace @ived/api
+npm run evaluate:tutor --workspace @ived/api
+```
+
+Para gravar o relatório em arquivo:
+
+```bash
+npm run evaluate:tutor --workspace @ived/api -- artifacts/tutoria-evaluation.json
+```
+
+O conjunto atual é sintético e determinístico: não chama o provedor de IA, não gera custos e não comprova a qualidade de respostas reais. Os testes de resposta verificam exemplos controlados, não substituem avaliação humana nem testes ponta a ponta com o provedor. A próxima etapa é acrescentar corpus anonimizado e controlado por docentes, executar avaliações reais em ambiente de homologação e medir fidelidade/citações, abstenção, robustez a instruções maliciosas e isolamento entre instituições/turmas.
