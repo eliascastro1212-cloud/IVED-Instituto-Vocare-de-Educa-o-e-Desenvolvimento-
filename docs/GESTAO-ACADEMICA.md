@@ -200,6 +200,7 @@ A recuperação semântica respeita os mesmos filtros de instituição, turma, s
 | Método | Endpoint | Finalidade |
 |---|---|---|
 | GET | `/api/knowledge/classes/:classId/documents` | Lista documentos visíveis na biblioteca da turma |
+| POST | `/api/knowledge/classes/:classId/reindex` | Gera embeddings para até 500 trechos pendentes da turma; pode ser repetido até concluir |
 | POST | `/api/knowledge/classes/:classId/documents` | Envia, extrai e indexa material didático |
 | PATCH | `/api/knowledge/documents/:documentId/publish` | Publica ou retira publicação |
 | DELETE | `/api/knowledge/documents/:documentId` | Exclui documento e trechos |
@@ -209,5 +210,5 @@ A recuperação semântica respeita os mesmos filtros de instituição, turma, s
 - PDF composto somente por imagens não passa por OCR; o sistema informa quando não consegue extrair texto suficiente.
 - Arquivos DOC legados, PPT/PPTX, imagens e vídeos ainda não são aceitos nesta etapa.
 - Documentos já existentes antes da ativação do pgvector não recebem embeddings retroativamente nesta entrega; permanecem pesquisáveis lexicalmente até serem reprocessados. OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono continuam como evoluções recomendadas.
-- O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta.
+- O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta. O endpoint de reindexação processa até 500 trechos por chamada e informa quantos ainda faltam.
 - A migração `20261128230000_tutor_knowledge_base` deve ser aplicada no banco antes de usar os endpoints.
