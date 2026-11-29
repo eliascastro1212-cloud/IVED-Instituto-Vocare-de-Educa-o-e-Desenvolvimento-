@@ -53,6 +53,23 @@ export default function TutorQualityDashboard({ classes }: { classes: ClassOptio
 
   useEffect(() => { void load(); }, [load]);
   const models = useMemo(() => [...new Set((data?.runs ?? []).map((run) => run.model))], [data]);
+  const comparisons = useMemo(() => {
+    const groups = new Map<string, { model: string; promptVersion: string; embeddingModel: string; corpusVersion: string; runs: QualityRun[] }>();
+    for (const run of data?.runs ?? []) {
+      const embedding = run.embeddingModel ?? "não informado";
+      const corpus = run.corpusVersion ?? "não informado";
+      const key = [run.model, run.promptVersion, embedding, corpus].join("|");
+      const group = groups.get(key) ?? { model: run.model, promptVersion: run.promptVersion, embeddingModel: embedding, corpusVersion: corpus, runs: [] };
+      group.runs.push(run); groups.set(key, group);
+    }
+    return [...groups.values()].map((group) => ({
+      ...group,
+      passRate: group.runs.reduce((sum, run) => sum + run.passRate, 0) / group.runs.length,
+      grounding: group.runs.reduce((sum, run) => sum + run.averageGrounding, 0) / group.runs.length,
+      hallucination: group.runs.reduce((sum, run) => sum + run.averageHallucinationRisk, 0) / group.runs.length,
+      citations: group.runs.reduce((sum, run) => sum + run.citationValidityRate, 0) / group.runs.length,
+    })).sort((a, b) => b.passRate - a.passRate);
+  }, [data]);
   const metrics = data?.metrics ?? emptyMetrics;
   const csvHref = useMemo(() => {
     if (!data?.runs.length) return "";
@@ -108,6 +125,14 @@ export default function TutorQualityDashboard({ classes }: { classes: ClassOptio
         <ul className="quality-guidance"><li><strong>Fundamentação, relevância e clareza:</strong> escala de 0 a 5; valores maiores são melhores.</li><li><strong>Risco de alucinação:</strong> escala de 0 a 5; valores menores são melhores.</li><li><strong>Citações e abstenção:</strong> proporção de casos avaliados como válidos ou adequados.</li><li><strong>Aprovação:</strong> caso aprovado quando atende simultaneamente aos critérios definidos pelo motor.</li></ul>
       </section>
     </div>
+
+    <section className="panel tutor-quality-history">
+      <div className="panel-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Comparação de modelos e versões</h2></div></div>
+      <p className="quality-privacy-note">Agrupamento por modelo, versão do prompt, modelo de embeddings e versão do corpus. Para comparar alternativas, mantenha o filtro de modelo em “Todos os modelos” e use períodos e turmas equivalentes.</p>
+      <div className="table-scroll"><table><thead><tr><th>Modelo</th><th>Prompt</th><th>Embeddings</th><th>Corpus</th><th>Execuções</th><th>Aprovação média</th><th>Fundamentação</th><th>Risco de alucinação</th><th>Citações válidas</th></tr></thead><tbody>
+        {comparisons.map((item) => <tr key={[item.model,item.promptVersion,item.embeddingModel,item.corpusVersion].join("|")}><td><strong>{item.model}</strong></td><td>{item.promptVersion}</td><td>{item.embeddingModel}</td><td>{item.corpusVersion}</td><td>{item.runs.length}</td><td>{pct(item.passRate)}</td><td>{score(item.grounding)}/5</td><td>{score(item.hallucination)}/5</td><td>{pct(item.citations)}</td></tr>)}
+      </tbody></table>{!comparisons.length && <p className="empty-state">Ainda não há execuções suficientes para comparação.</p>}</div>
+    </section>
 
     <section className="panel tutor-quality-history">
       <div className="panel-heading"><div><span className="eyebrow">RASTREABILIDADE</span><h2>Histórico de avaliações</h2></div>{csvHref && <a className="button button-outline" href={csvHref} download="ived-tutoria-qualidade.csv">Exportar CSV ↓</a>}</div>
