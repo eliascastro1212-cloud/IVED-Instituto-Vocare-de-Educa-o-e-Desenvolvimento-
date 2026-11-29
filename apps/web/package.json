@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:test": "node --env-file=../api/.env.test ../../node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174"
   },
   "dependencies": {
     "react": "^19.0.0",
