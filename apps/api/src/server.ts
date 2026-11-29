@@ -189,6 +189,20 @@ app.post("/api/auth/logout", requireSameOrigin, async (req, res, next) => {
 });
 app.get("/api/auth/me", authenticate, (req, res) => res.json({ user: req.authUser }));
 
+app.get("/api/admin/overview", authenticate, requireRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN), adminLimiter, async (req, res, next) => {
+  try {
+    const institutionId = req.authUser!.institutionId;
+    const [students, teachers, courses, classes, activeEnrollments] = await Promise.all([
+      prisma.user.count({ where: { institutionId, role: UserRole.STUDENT } }),
+      prisma.user.count({ where: { institutionId, role: UserRole.TEACHER } }),
+      prisma.course.count({ where: { institutionId } }),
+      prisma.classGroup.count({ where: { institutionId } }),
+      prisma.enrollment.count({ where: { status: "ACTIVE", class: { institutionId } } }),
+    ]);
+    res.json({ students, teachers, courses, classes, activeEnrollments });
+  } catch (error) { next(error); }
+});
+
 // All user-management operations are scoped to the authenticated institution.
 app.get("/api/admin/users", authenticate, requireRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN), adminLimiter, async (req, res, next) => {
   try {
