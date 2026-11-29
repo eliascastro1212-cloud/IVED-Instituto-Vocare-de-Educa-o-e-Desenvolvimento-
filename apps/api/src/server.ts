@@ -586,6 +586,120 @@ app.patch("/api/academic/enrollments/:enrollmentId", authenticate, academicAcces
   } catch (error) { next(error); }
 });
 
+
+/* Learning environment: class-scoped access and content publishing. */
+const learningManagers = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.SECRETARY, UserRole.COORDINATOR] as const;
+const learningEditors = [...learningManagers, UserRole.TEACHER] as const;
+async function canAccessLearningClass(classId: string, user: AuthUser) {
+  const group = await prisma.classGroup.findFirst({
+    where: { id: classId, institutionId: user.institutionId },
+    include: { enrollments: { where: { studentId: user.id, status: EnrollmentStatus.ACTIVE }, select: { id: true } } },
+  });
+  if (!group) return null;
+  const manager = (learningManagers as readonly UserRole[]).includes(user.role);
+  const teacher = user.role === UserRole.TEACHER && group.teacherId === user.id;
+  const student = user.role === UserRole.STUDENT && group.enrollments.length > 0;
+  return manager || teacher || student ? group : null;
+}
+async function canEditLearningClass(classId: string, user: AuthUser) {
+  const group = await prisma.classGroup.findFirst({ where: { id: classId, institutionId: user.institutionId }, select: { id: true, teacherId: true } });
+  if (!group) return false;
+  return (learningManagers as readonly UserRole[]).includes(user.role) || (user.role === UserRole.TEACHER && group.teacherId === user.id);
+}
+app.get("/api/learning/classes", authenticate, requireRoles(...learningEditors, UserRole.STUDENT), adminLimiter, async (req, res, next) => {
+  try {
+    const where = {
+      institutionId: req.authUser!.institutionId,
+      ...((req.authUser!.role === UserRole.TEACHER) ? { teacherId: req.authUser!.id } : {}),
+      ...((req.authUser!.role === UserRole.STUDENT) ? { enrollments: { some: { studentId: req.authUser!.id, status: EnrollmentStatus.ACTIVE } } } : {}),
+    };
+    const classes = await prisma.classGroup.findMany({
+      where, include: { course: { select: { title: true } }, subject: { select: { title: true } }, teacher: { select: { name: true } }, _count: { select: { enrollments: true, learningUnits: true } } },
+      orderBy: { createdAt: "desc" }, take: 200,
+    });
+    res.json({ classes });
+  } catch (error) { next(error); }
+});
+app.get("/api/learning/classes/:classId/content", authenticate, requireRoles(...learningEditors, UserRole.STUDENT), adminLimiter, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    const group = await canAccessLearningClass(classId, req.authUser!);
+    if (!group) { res.status(404).json({ error: "Turma não encontrada ou sem acesso." }); return; }
+    const isStudent = req.authUser!.role === UserRole.STUDENT;
+    const units = await prisma.learningUnit.findMany({
+      where: { classId, institutionId: req.authUser!.institutionId, ...(isStudent ? { isPublished: true } : {}) },
+      include: { lessons: { where: isStudent ? { isPublished: true } : {}, include: { materials: true }, orderBy: { position: "asc" } } },
+      orderBy: { position: "asc" },
+    });
+    res.json({ units });
+  } catch (error) { next(error); }
+});
+app.post("/api/learning/classes/:classId/units", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    if (!(await canEditLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão de edição." }); return; }
+    const parsed = z.object({ title: z.string().trim().min(2).max(160), description: z.string().trim().max(3000).nullable().optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Informe um título válido e uma descrição de até 3.000 caracteres." }); return; }
+    const position = await prisma.learningUnit.count({ where: { classId } });
+    const unit = await prisma.learningUnit.create({ data: { institutionId: req.authUser!.institutionId, classId, title: parsed.data.title, description: parsed.data.description || null, position } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LEARNING_UNIT_CREATED", entityType: "LearningUnit", entityId: unit.id } });
+    res.status(201).json({ unit });
+  } catch (error) { next(error); }
+});
+app.patch("/api/learning/units/:unitId/publish", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const unitId = String(req.params.unitId);
+    const unit = await prisma.learningUnit.findFirst({ where: { id: unitId, institutionId: req.authUser!.institutionId } });
+    if (!unit || !(await canEditLearningClass(unit.classId, req.authUser!))) { res.status(404).json({ error: "Unidade não encontrada." }); return; }
+    const parsed = z.object({ isPublished: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Situação de publicação inválida." }); return; }
+    const updated = await prisma.learningUnit.update({ where: { id: unitId }, data: { isPublished: parsed.data.isPublished } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LEARNING_UNIT_PUBLICATION_CHANGED", entityType: "LearningUnit", entityId: unitId, metadata: { isPublished: updated.isPublished } } });
+    res.json({ unit: updated });
+  } catch (error) { next(error); }
+});
+app.post("/api/learning/units/:unitId/lessons", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const unitId = String(req.params.unitId);
+    const unit = await prisma.learningUnit.findFirst({ where: { id: unitId, institutionId: req.authUser!.institutionId } });
+    if (!unit || !(await canEditLearningClass(unit.classId, req.authUser!))) { res.status(404).json({ error: "Unidade não encontrada." }); return; }
+    const parsed = z.object({
+      title: z.string().trim().min(2).max(180), summary: z.string().trim().max(1000).nullable().optional(),
+      type: z.enum(["TEXT", "VIDEO", "LIVE"]).default("TEXT"), content: z.string().max(30000).nullable().optional(),
+      videoUrl: z.string().url().max(1000).nullable().optional(), durationMinutes: z.number().int().min(1).max(600).nullable().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success || (parsed.success && parsed.data.type === "VIDEO" && !parsed.data.videoUrl)) { res.status(400).json({ error: "Revise os dados da aula. Aulas em vídeo precisam de uma URL válida." }); return; }
+    const position = await prisma.lesson.count({ where: { unitId } });
+    const lesson = await prisma.lesson.create({ data: { unitId, ...parsed.data, summary: parsed.data.summary || null, content: parsed.data.content || null, videoUrl: parsed.data.videoUrl || null, durationMinutes: parsed.data.durationMinutes ?? null, position } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LESSON_CREATED", entityType: "Lesson", entityId: lesson.id } });
+    res.status(201).json({ lesson });
+  } catch (error) { next(error); }
+});
+app.patch("/api/learning/lessons/:lessonId/publish", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, unit: { institutionId: req.authUser!.institutionId } }, include: { unit: true } });
+    if (!lesson || !(await canEditLearningClass(lesson.unit.classId, req.authUser!))) { res.status(404).json({ error: "Aula não encontrada." }); return; }
+    const parsed = z.object({ isPublished: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Situação de publicação inválida." }); return; }
+    const updated = await prisma.lesson.update({ where: { id: lessonId }, data: { isPublished: parsed.data.isPublished } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LESSON_PUBLICATION_CHANGED", entityType: "Lesson", entityId: lessonId, metadata: { isPublished: updated.isPublished } } });
+    res.json({ lesson: updated });
+  } catch (error) { next(error); }
+});
+app.post("/api/learning/lessons/:lessonId/materials", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, unit: { institutionId: req.authUser!.institutionId } }, include: { unit: true } });
+    if (!lesson || !(await canEditLearningClass(lesson.unit.classId, req.authUser!))) { res.status(404).json({ error: "Aula não encontrada." }); return; }
+    const parsed = z.object({ title: z.string().trim().min(2).max(180), url: z.string().url().max(1500), type: z.enum(["LINK", "DOCUMENT", "VIDEO"]).default("LINK") }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Informe título e endereço válido para o material." }); return; }
+    const material = await prisma.lessonMaterial.create({ data: { lessonId, ...parsed.data } });
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "LESSON_MATERIAL_CREATED", entityType: "LessonMaterial", entityId: material.id } });
+    res.status(201).json({ material });
+  } catch (error) { next(error); }
+});
+
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error("IVED API error:", error);
   res.status(500).json({ error: "Não foi possível concluir a operação." });

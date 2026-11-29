@@ -30,6 +30,16 @@ enum EnrollmentStatus {
   COMPLETED
   CANCELLED
 }
+enum LessonType {
+  TEXT
+  VIDEO
+  LIVE
+}
+enum MaterialType {
+  LINK
+  DOCUMENT
+  VIDEO
+}
 model Institution {
   id String @id @default(cuid())
   name String
@@ -39,6 +49,7 @@ model Institution {
   users User[]
   courses Course[]
   classes ClassGroup[]
+  learningUnits LearningUnit[]
 }
 model User {
   id String @id @default(cuid())
@@ -112,6 +123,7 @@ model ClassGroup {
   endsAt DateTime?
   createdAt DateTime @default(now())
   enrollments Enrollment[]
+  learningUnits LearningUnit[]
   @@unique([courseId, name])
   @@index([institutionId, courseId])
   @@index([teacherId])
@@ -128,6 +140,49 @@ model Enrollment {
   @@unique([studentId, classId])
   @@index([studentId, status])
   @@index([classId, status])
+}
+model LearningUnit {
+  id String @id @default(cuid())
+  institutionId String
+  classId String
+  class ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+  title String
+  description String?
+  position Int @default(0)
+  isPublished Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lessons Lesson[]
+  @@unique([classId, position])
+  @@index([institutionId, classId, isPublished])
+}
+model Lesson {
+  id String @id @default(cuid())
+  unitId String
+  unit LearningUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  title String
+  summary String?
+  type LessonType @default(TEXT)
+  content String?
+  videoUrl String?
+  position Int @default(0)
+  durationMinutes Int?
+  isPublished Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  materials LessonMaterial[]
+  @@unique([unitId, position])
+  @@index([unitId, isPublished])
+}
+model LessonMaterial {
+  id String @id @default(cuid())
+  lessonId String
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title String
+  url String
+  type MaterialType @default(LINK)
+  createdAt DateTime @default(now())
+  @@index([lessonId])
 }
 model PasswordResetToken {
   id String @id @default(cuid())

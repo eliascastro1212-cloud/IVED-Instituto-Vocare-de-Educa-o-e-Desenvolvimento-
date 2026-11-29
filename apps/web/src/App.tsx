@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import LearningEnvironment from "./LearningEnvironment";
 
 type Role = "SUPER_ADMIN" | "ADMIN" | "SECRETARY" | "COORDINATOR" | "TEACHER" | "STUDENT";
 type Status = "INVITED" | "ACTIVE" | "SUSPENDED" | "DISABLED";
@@ -12,7 +13,7 @@ type Course = { id: string; title: string; slug: string; description: string | n
 type Subject = { id: string; courseId: string; title: string; description: string | null; position: number; _count?: { classes: number } };
 type ClassGroup = { id: string; name: string; courseId: string; subjectId: string | null; teacherId: string | null; startsAt: string | null; endsAt: string | null; course: { id: string; title: string }; subject: { id: string; title: string } | null; teacher: { id: string; name: string; email?: string } | null; _count?: { enrollments: number } };
 type Enrollment = { id: string; status: EnrollmentStatus; enrolledAt: string; student: Person; class: { id: string; name: string; course: { title: string }; subject?: { title: string } | null } };
-type Section = "overview" | "users" | "courses" | "classes" | "enrollments";
+type Section = "overview" | "users" | "courses" | "classes" | "enrollments" | "learning";
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const roleNames: Record<Role, string> = { SUPER_ADMIN: "Superadministrador", ADMIN: "Administrador", SECRETARY: "Secretaria", COORDINATOR: "Coordenação", TEACHER: "Professor", STUDENT: "Aluno" };
 const statusNames: Record<Status, string> = { INVITED: "Convite pendente", ACTIVE: "Ativo", SUSPENDED: "Suspenso", DISABLED: "Desativado" };
@@ -202,9 +203,11 @@ export default function App() {
     </main>
   );
 
+  if (!canManageAcademic) return <LearningEnvironment user={user} onLogout={handleLogout} />;
+
   if (!canManageAcademic) return <main className="access-denied"><div className="brand-mark">V</div><span className="eyebrow">PORTAL IVED</span><h1>Olá, {user.name.split(" ")[0]}.</h1><p>Sua sessão está ativa. O ambiente específico para o perfil <strong>{roleNames[user.role]}</strong> está em desenvolvimento.</p><button className="button button-primary" onClick={handleLogout} disabled={busy}>Sair do portal</button></main>;
 
-  const pageTitles: Record<Section, string> = { overview: "Visão geral", users: "Usuários e acessos", courses: "Cursos e disciplinas", classes: "Turmas", enrollments: "Matrículas" };
+  const pageTitles: Record<Section, string> = { overview: "Visão geral", users: "Usuários e acessos", courses: "Cursos e disciplinas", classes: "Turmas", enrollments: "Matrículas", learning: "Ambiente de aprendizagem" };
   const activeStudents = people.filter((person) => person.role === "STUDENT");
   const activeTeachers = people.filter((person) => person.role === "TEACHER");
   const subjectsForClass = classForm.courseId === selectedCourseId ? subjects : [];
@@ -220,6 +223,8 @@ export default function App() {
         <button className={section === "courses" ? "nav-item active" : "nav-item"} onClick={() => setSection("courses")}><span>▤</span> Cursos e disciplinas</button>
         <button className={section === "classes" ? "nav-item active" : "nav-item"} onClick={() => setSection("classes")}><span>▦</span> Turmas</button>
         <button className={section === "enrollments" ? "nav-item active" : "nav-item"} onClick={() => setSection("enrollments")}><span>◇</span> Matrículas</button>
+        <div className="side-label side-label-spaced">ENSINO</div>
+        <button className={section === "learning" ? "nav-item active" : "nav-item"} onClick={() => setSection("learning")}><span>▣</span> Ambiente de aprendizagem</button>
         <div className="sidebar-bottom"><div className="profile-mini"><span className="avatar">{initials}</span><div><strong>{user.name}</strong><small>{roleNames[user.role]}</small></div></div><button className="logout-button" onClick={handleLogout} disabled={busy}>↗ Sair</button></div>
       </aside>
       <main className="admin-main">
@@ -228,6 +233,8 @@ export default function App() {
           <div className="page-title-row"><div><span className="eyebrow">IVED • GESTÃO INSTITUCIONAL</span><h1>{pageTitles[section]}</h1><p>{section === "overview" ? "Acompanhe os principais indicadores da instituição." : section === "users" ? "Gerencie perfis, convites e permissões." : "Cadastre e acompanhe a estrutura acadêmica da instituição."}</p></div><button className="button button-outline" onClick={() => void loadDashboard()} disabled={busy}>↻ Atualizar</button></div>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           {notice && <div className="alert alert-success" role="status">{notice}</div>}
+
+          {section === "learning" && <LearningEnvironment user={user} onLogout={handleLogout} embedded />}
 
           {section === "overview" && isAdmin && <>
             <div className="metric-grid">{[["Alunos", overview?.students, "♙"], ["Professores", overview?.teachers, "▣"], ["Cursos", overview?.courses, "▤"], ["Turmas", overview?.classes, "▦"]].map(([label, value, icon]) => <article className="metric-card" key={String(label)}><span className="metric-icon">{icon}</span><span>{label}</span><strong>{value ?? "—"}</strong><small>Cadastros na instituição</small></article>)}</div>

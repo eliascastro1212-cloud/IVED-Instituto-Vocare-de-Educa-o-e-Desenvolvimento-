@@ -19,9 +19,10 @@ Portal institucional e ambiente acadêmico online do Instituto Vocare de Educaç
 - Disciplinas: vínculo com curso, ordenação e exclusão protegida.
 - Turmas: vínculo com curso, disciplina e professor, com período.
 - Matrículas: vínculo de aluno ativo a turma e gestão de situação.
+- Ambiente de aprendizagem: salas por turma, unidades, aulas textuais/em vídeo/ao vivo, materiais complementares e publicação controlada para alunos.
 - Auditoria das principais operações administrativas e acadêmicas.
 
-Consulte [documentação de arquitetura](docs/ARQUITETURA-PORTAL-ACADEMICO.md), [gestão acadêmica](docs/GESTAO-ACADEMICA.md), [dados e autenticação](docs/DADOS-E-AUTENTICACAO.md) e [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
+Consulte [gestão acadêmica](docs/GESTAO-ACADEMICA.md) para as rotas e limites do ambiente de aprendizagem. Consulte [documentação de arquitetura](docs/ARQUITETURA-PORTAL-ACADEMICO.md), [gestão acadêmica](docs/GESTAO-ACADEMICA.md), [dados e autenticação](docs/DADOS-E-AUTENTICACAO.md) e [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
 
 ## Desenvolvimento local
 

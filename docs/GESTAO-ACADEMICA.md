@@ -73,3 +73,33 @@ A migração ainda não foi aplicada a um banco real nesta etapa. Faça backup a
 ## Fora do escopo desta etapa
 
 Ainda não estão implementados: matriz curricular com carga horária e pré-requisitos, calendário acadêmico, aulas e conteúdos, sala virtual, atividades, avaliações, notas, frequência, certificados, cobrança e matrícula pública. O painel do professor e a área do aluno também permanecem como próximas fases.
+
+
+## Ambiente de aprendizagem
+
+A primeira versão do ambiente de aprendizagem acrescenta salas virtuais vinculadas às turmas existentes:
+
+- Unidades de aprendizagem com título, descrição, ordenação e publicação.
+- Aulas textuais, em vídeo ou encontros ao vivo, com resumo, conteúdo, URL de vídeo e duração estimada.
+- Materiais complementares por aula, classificados como link, documento ou vídeo.
+- Área do professor para estruturar e publicar conteúdo nas turmas sob sua responsabilidade.
+- Área do aluno para consultar o conteúdo publicado nas turmas em que possui matrícula ativa.
+- Acesso de gestão para ADMIN, SUPER_ADMIN, SECRETARY e COORDINATOR.
+
+### Endpoints do ambiente
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/learning/classes` | Lista as turmas disponíveis ao perfil autenticado |
+| GET | `/api/learning/classes/:classId/content` | Consulta unidades, aulas e materiais |
+| POST | `/api/learning/classes/:classId/units` | Cria unidade |
+| PATCH | `/api/learning/units/:unitId/publish` | Publica/retira unidade |
+| POST | `/api/learning/units/:unitId/lessons` | Cria aula |
+| PATCH | `/api/learning/lessons/:lessonId/publish` | Publica/retira aula |
+| POST | `/api/learning/lessons/:lessonId/materials` | Adiciona material |
+
+O servidor verifica a instituição, a matrícula ativa do aluno e a atribuição do professor à turma. Alunos visualizam somente unidades e aulas publicadas. A criação e publicação são auditadas.
+
+### Limites desta entrega
+
+Esta fase não inclui ainda upload/armazenamento de arquivos, player de vídeo incorporado, transmissão ao vivo, atividades, avaliações, notas, frequência, acompanhamento de progresso, fóruns ou mensagens. Materiais são cadastrados por URL externa. A migração do banco precisa ser aplicada e validada antes de disponibilizar o módulo em ambiente executável.
