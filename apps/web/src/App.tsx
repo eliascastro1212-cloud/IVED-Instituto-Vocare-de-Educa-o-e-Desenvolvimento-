@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import LearningEnvironment from "./LearningEnvironment";
 import TutorQualityDashboard from "./TutorQualityDashboard";
+import AcademicPerformanceDashboard from "./AcademicPerformanceDashboard";
 
 type Role = "SUPER_ADMIN" | "ADMIN" | "SECRETARY" | "COORDINATOR" | "TEACHER" | "STUDENT";
 type Status = "INVITED" | "ACTIVE" | "SUSPENDED" | "DISABLED";
@@ -14,7 +15,7 @@ type Course = { id: string; title: string; slug: string; description: string | n
 type Subject = { id: string; courseId: string; title: string; description: string | null; position: number; _count?: { classes: number } };
 type ClassGroup = { id: string; name: string; courseId: string; subjectId: string | null; teacherId: string | null; startsAt: string | null; endsAt: string | null; course: { id: string; title: string }; subject: { id: string; title: string } | null; teacher: { id: string; name: string; email?: string } | null; _count?: { enrollments: number } };
 type Enrollment = { id: string; status: EnrollmentStatus; enrolledAt: string; student: Person; class: { id: string; name: string; course: { title: string }; subject?: { title: string } | null } };
-type Section = "overview" | "users" | "courses" | "classes" | "enrollments" | "learning" | "tutorQuality";
+type Section = "overview" | "users" | "courses" | "classes" | "enrollments" | "learning" | "tutorQuality" | "performance";
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const roleNames: Record<Role, string> = { SUPER_ADMIN: "Superadministrador", ADMIN: "Administrador", SECRETARY: "Secretaria", COORDINATOR: "Coordenação", TEACHER: "Professor", STUDENT: "Aluno" };
 const statusNames: Record<Status, string> = { INVITED: "Convite pendente", ACTIVE: "Ativo", SUSPENDED: "Suspenso", DISABLED: "Desativado" };
@@ -206,7 +207,7 @@ export default function App() {
 
   if (!canManageAcademic) return <LearningEnvironment user={user} onLogout={handleLogout} />;
 
-  const pageTitles: Record<Section, string> = { overview: "Visão geral", users: "Usuários e acessos", courses: "Cursos e disciplinas", classes: "Turmas", enrollments: "Matrículas", learning: "Ambiente de aprendizagem", tutorQuality: "Inteligência e qualidade do TutorIA" };
+  const pageTitles: Record<Section, string> = { overview: "Visão geral", users: "Usuários e acessos", courses: "Cursos e disciplinas", classes: "Turmas", enrollments: "Matrículas", learning: "Ambiente de aprendizagem", tutorQuality: "Inteligência e qualidade do TutorIA", performance: "Desempenho e acompanhamento acadêmico" };
   const activeStudents = people.filter((person) => person.role === "STUDENT");
   const activeTeachers = people.filter((person) => person.role === "TEACHER");
   const subjectsForClass = classForm.courseId === selectedCourseId ? subjects : [];
@@ -225,17 +226,19 @@ export default function App() {
         <div className="side-label side-label-spaced">ENSINO</div>
         <button className={section === "learning" ? "nav-item active" : "nav-item"} onClick={() => setSection("learning")}><span>▣</span> Ambiente de aprendizagem</button>
         <button className={section === "tutorQuality" ? "nav-item active" : "nav-item"} onClick={() => setSection("tutorQuality")}><span>◉</span> Qualidade do TutorIA</button>
+        <button className={section === "performance" ? "nav-item active" : "nav-item"} onClick={() => setSection("performance")}><span>▤</span> Desempenho acadêmico</button>
         <div className="sidebar-bottom"><div className="profile-mini"><span className="avatar">{initials}</span><div><strong>{user.name}</strong><small>{roleNames[user.role]}</small></div></div><button className="logout-button" onClick={handleLogout} disabled={busy}>↗ Sair</button></div>
       </aside>
       <main className="admin-main">
         <header className="admin-topbar"><div><span className="eyebrow">INSTITUTO VOCARE</span><strong>Portal administrativo e acadêmico</strong></div><div className="top-user"><span className="avatar">{initials}</span><span>{user.name}</span></div></header>
         <div className="content-wrap">
-          <div className="page-title-row"><div><span className="eyebrow">IVED • GESTÃO INSTITUCIONAL</span><h1>{pageTitles[section]}</h1><p>{section === "overview" ? "Acompanhe os principais indicadores da instituição." : section === "users" ? "Gerencie perfis, convites e permissões." : section === "tutorQuality" ? "Monitore o desempenho, a fundamentação e a confiabilidade do TutorIA." : "Cadastre e acompanhe a estrutura acadêmica da instituição."}</p></div><button className="button button-outline" onClick={() => void loadDashboard()} disabled={busy}>↻ Atualizar</button></div>
+          <div className="page-title-row"><div><span className="eyebrow">IVED • GESTÃO INSTITUCIONAL</span><h1>{pageTitles[section]}</h1><p>{section === "overview" ? "Acompanhe os principais indicadores da instituição." : section === "users" ? "Gerencie perfis, convites e permissões." : section === "tutorQuality" ? "Monitore o desempenho, a fundamentação e a confiabilidade do TutorIA." : section === "performance" ? "Acompanhe boletins, médias, progresso e certificação." : "Cadastre e acompanhe a estrutura acadêmica da instituição."}</p></div><button className="button button-outline" onClick={() => void loadDashboard()} disabled={busy}>↻ Atualizar</button></div>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           {notice && <div className="alert alert-success" role="status">{notice}</div>}
 
           {section === "learning" && <LearningEnvironment user={user} onLogout={handleLogout} embedded />}
           {section === "tutorQuality" && <TutorQualityDashboard classes={classes} />}
+          {section === "performance" && <AcademicPerformanceDashboard user={user} />}
 
           {section === "overview" && isAdmin && <>
             <div className="metric-grid">{[["Alunos", overview?.students, "♙"], ["Professores", overview?.teachers, "▣"], ["Cursos", overview?.courses, "▤"], ["Turmas", overview?.classes, "▦"]].map(([label, value, icon]) => <article className="metric-card" key={String(label)}><span className="metric-icon">{icon}</span><span>{label}</span><strong>{value ?? "—"}</strong><small>Cadastros na instituição</small></article>)}</div>
