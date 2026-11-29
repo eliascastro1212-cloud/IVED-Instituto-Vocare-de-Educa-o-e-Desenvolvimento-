@@ -25,6 +25,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [login, setLogin] = useState({ institutionSlug: "", email: "", password: "" });
   const [loginError, setLoginError] = useState("");
+  const activationToken = new URLSearchParams(window.location.search).get("token");
+  const [activationPassword, setActivationPassword] = useState("");
+  const [activationConfirm, setActivationConfirm] = useState("");
+  const [activationMessage, setActivationMessage] = useState("");
   const [section, setSection] = useState<"overview" | "users">("overview");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -54,6 +58,18 @@ export default function App() {
     request<{ user: Identity }>("/api/auth/me").then((data) => setUser(data.user)).catch(() => setUser(null)).finally(() => setLoading(false));
   }, []);
   useEffect(() => { if (user && isAdmin) void loadDashboard(); }, [user, isAdmin, loadDashboard]);
+
+  async function handleActivation(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setActivationMessage("");
+    if (activationPassword !== activationConfirm) { setActivationMessage("As senhas informadas não coincidem."); setBusy(false); return; }
+    try {
+      await request("/api/auth/activate", { method: "POST", body: JSON.stringify({ token: activationToken, password: activationPassword }) });
+      window.history.replaceState({}, "", window.location.pathname);
+      setActivationMessage("Conta ativada com sucesso. Agora entre com seu e-mail e a nova senha.");
+      setLogin((current) => ({ ...current, password: "" }));
+    } catch (e) { setActivationMessage(e instanceof Error ? e.message : "Não foi possível ativar a conta."); }
+    finally { setBusy(false); }
+  }
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault(); setBusy(true); setLoginError("");
@@ -92,6 +108,13 @@ export default function App() {
   }
 
   if (loading) return <main className="loading-screen"><div className="brand-mark">V</div><p>Preparando seu ambiente IVED...</p></main>;
+
+  if (!user && activationToken) return (
+    <main className="login-layout">
+      <section className="login-brand-panel"><a className="brand brand-light" href="/"><span className="brand-mark">V</span><span><strong>IVED</strong><small>INSTITUTO VOCARE</small></span></a><div className="login-message"><span className="eyebrow">PRIMEIRO ACESSO</span><h1>Ative sua conta.</h1><p>Defina uma senha pessoal para começar sua jornada no ambiente acadêmico IVED.</p></div><small className="panel-foot">CONHECIMENTO • FORMAÇÃO • DESENVOLVIMENTO</small></section>
+      <section className="login-form-panel"><form className="login-form" onSubmit={handleActivation}><span className="eyebrow">SEGURANÇA DA CONTA</span><h2>Crie sua senha.</h2><p>Use uma senha com pelo menos 12 caracteres.</p>{activationMessage && <div className={activationMessage.startsWith("Conta ativada") ? "alert alert-success" : "alert alert-error"} role="status">{activationMessage}</div>}<label>Nova senha<input required minLength={12} maxLength={128} type="password" value={activationPassword} onChange={(e) => setActivationPassword(e.target.value)} autoComplete="new-password" /></label><label>Confirme a senha<input required minLength={12} maxLength={128} type="password" value={activationConfirm} onChange={(e) => setActivationConfirm(e.target.value)} autoComplete="new-password" /></label><button className="button button-primary button-wide" disabled={busy}>{busy ? "Ativando..." : "Ativar minha conta"} <span>→</span></button><a className="back-link" href="/">Voltar ao portal</a></form></section>
+    </main>
+  );
 
   if (!user) return (
     <main className="login-layout">
