@@ -801,7 +801,7 @@ async function extractKnowledgeText(file: Express.Multer.File) {
 
 async function getRelevantKnowledgeChunks(classId: string, institutionId: string, includeDrafts: boolean, query: string) {
   const chunks = await prisma.knowledgeChunk.findMany({
-    where: { document: { institutionId, classId, status: "READY", ...(includeDrafts ? {} : { isPublished: true }) } },
+    where: { document: { is: { institutionId, classId, status: "READY", ...(includeDrafts ? {} : { isPublished: true }) } } },
     include: { document: { select: { title: true, originalName: true } } },
     orderBy: { createdAt: "desc" }, take: 1500,
   });
