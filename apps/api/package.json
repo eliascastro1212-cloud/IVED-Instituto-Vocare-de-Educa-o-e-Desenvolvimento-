@@ -13,6 +13,7 @@
     "db:bootstrap": "tsx src/scripts/provision.ts",
     "test": "tsx --test src/*.test.ts",
     "evaluate:tutor": "tsx src/scripts/evaluate-tutor.ts",
+    "homologate:academic": "tsx src/scripts/homologate-academic-journey.ts",
     "dev:test": "node --env-file=.env.test --import tsx src/server.ts",
     "db:generate:test": "node --env-file=.env.test ../../node_modules/prisma/build/index.js generate --schema prisma/schema.prisma",
     "db:migrate:test": "node --env-file=.env.test ../../node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma"
