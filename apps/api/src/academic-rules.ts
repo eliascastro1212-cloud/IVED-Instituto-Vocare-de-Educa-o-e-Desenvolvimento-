@@ -35,3 +35,9 @@ export function isEligibleForCertificate(input: {
   if (input.assessmentCount === 0) return true;
   return input.allAssessmentsGraded && input.average !== null && input.average >= input.passingAverage;
 }
+
+
+export function isAllowedEnrollmentTransition(current: string, next: string): boolean {
+  const terminal = current === "COMPLETED";
+  return !terminal && ["PENDING", "ACTIVE", "CANCELLED"].includes(next);
+}
