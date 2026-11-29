@@ -50,8 +50,8 @@ export function evaluateTutorDataset(cases: TutorEvaluationCase[]): TutorEvaluat
     const expected = new Set(item.expectedChunkIds);
     const relevant = retrieved.filter((chunk) => expected.has(chunk.id)).length;
     const firstRelevant = retrieved.findIndex((chunk) => expected.has(chunk.id));
-    const recallAtK = expected.size ? relevant / expected.size : 1;
-    const precisionAtK = retrieved.length ? relevant / retrieved.length : (expected.size ? 0 : 1);
+    const recallAtK = expected.size ? relevant / expected.size : 0;
+    const precisionAtK = expected.size && retrieved.length ? relevant / retrieved.length : 0;
     const abstentionCorrect = item.expectedAbstention === undefined
       ? null
       : (item.expectedAbstention
