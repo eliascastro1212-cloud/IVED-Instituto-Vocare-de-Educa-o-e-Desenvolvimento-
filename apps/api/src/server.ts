@@ -582,7 +582,7 @@ app.patch("/api/academic/enrollments/:enrollmentId", authenticate, academicAcces
     if (!current) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
     if (!isAllowedEnrollmentTransition(current.status, parsed.data.status)) { res.status(409).json({ error: "Matrículas concluídas não podem ser alteradas por este fluxo." }); return; }
     const updated = await prisma.$transaction(async (tx) => {
-      const value = await tx.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, completedAt: parsed.data.status === EnrollmentStatus.COMPLETED ? new Date() : null } });
+      const value = await tx.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, completedAt: null } });
       await auditAcademic(tx, req.authUser!.id, "ENROLLMENT_STATUS_CHANGED", "Enrollment", value.id, { from: current.status, to: value.status });
       return value;
     });
@@ -855,7 +855,7 @@ app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, re
       where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId, ...(req.authUser!.role === UserRole.TEACHER ? { teacherId: req.authUser!.id } : {}) }, ...(req.authUser!.role === UserRole.STUDENT ? { studentId: req.authUser!.id } : {}) },
       include: { student: { select: { id: true, name: true } }, class: { include: { course: { select: { title: true } }, academicSettings: true, learningUnits: { where: { isPublished: true }, include: { lessons: { where: { isPublished: true }, select: { id: true } } } }, assessments: { where: { isPublished: true } } } }, certificate: true },
     });
-    if (!enrollment || ![EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED].includes(enrollment.status)) { res.status(404).json({ error: "Matrícula ativa não encontrada." }); return; }
+    if (!enrollment || (enrollment.status !== EnrollmentStatus.ACTIVE && enrollment.status !== EnrollmentStatus.COMPLETED)) { res.status(404).json({ error: "Matrícula ativa não encontrada." }); return; }
     if (req.authUser!.role === UserRole.TEACHER && !(await canEditLearningClass(enrollment.classId, req.authUser!))) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
     const classData = enrollment.class;
     const lessonIds = classData.learningUnits.flatMap((unit) => unit.lessons.map((lesson) => lesson.id));
