@@ -13,7 +13,7 @@ O schema PostgreSQL/Prisma contempla instituição, usuários, sessões, cursos,
 A autorização por papel e vínculo institucional deverá ser validada em cada rota de negócio. O middleware atual autentica a identidade, mas não substitui autorização RBAC.
 
 ## Autenticação nesta entrega
-- Login com validação Zod e verificação de hash Argon2id.
+- Login com identificação da instituição (slug), validação Zod e verificação de hash Argon2id.
 - Sessão opaca aleatória em cookie HttpOnly, SameSite=Lax e Secure em produção.
 - Somente o hash SHA-256 do token da sessão é persistido.
 - Expiração em sete dias, logout com revogação no banco e bloqueio de usuários não ativos.
