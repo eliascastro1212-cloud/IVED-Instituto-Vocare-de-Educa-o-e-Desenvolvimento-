@@ -266,3 +266,56 @@ Exemplo de corpo:
 ```
 
 A execução não grava conversas ou respostas dos estudantes. A recuperação de contexto continua limitada à instituição e turma autorizadas e respeita o acesso a rascunhos permitido ao professor.
+
+
+## Painel de Inteligência e Qualidade do TutorIA
+
+O painel consolida avaliações reais executadas pelo professor e pela equipe de gestão, permitindo acompanhar resultados por turma, período e modelo.
+
+### Dados registrados
+
+Cada execução gera um registro com:
+- Instituição, turma, responsável, data e modelo utilizado.
+- Versão do prompt, modelo de embeddings e versão lógica do corpus/RAG.
+- Quantidade de casos, casos aprovados e métricas agregadas de fundamentação, relevância, clareza, risco de alucinação, validade das citações, adequação da abstenção e taxa de aprovação.
+- Para cada caso, somente uma chave técnica, notas, contagens, resultado e códigos padronizados de falha.
+
+**Privacidade por padrão:** o histórico não persiste perguntas de teste, respostas geradas pelo TutorIA, respostas esperadas pelo docente, justificativas textuais nem afirmações sem suporte. Isso reduz a retenção de conteúdo potencialmente sensível e permite análise quantitativa e diagnóstico por categorias. Os eventos de auditoria guardam apenas metadados agregados e o identificador da execução.
+
+### Acesso e filtros
+
+- ADMIN, SUPER_ADMIN, SECRETARY e COORDINATOR consultam execuções da própria instituição.
+- TEACHER consulta somente execuções de turmas sob sua responsabilidade.
+- A API valida instituição e turma no servidor; filtros de interface não substituem autorização.
+- O painel permite filtrar turma, modelo e intervalo de datas, consultar histórico e exportar CSV.
+
+### Métricas e diagnóstico
+
+A aprovação de cada caso segue os limiares do motor de avaliação real: fundamentação mínima 4/5, relevância mínima 3/5, clareza mínima 3/5, risco de alucinação máximo 1/5, abstenção adequada e citações válidas. As falhas são classificadas em fundamentação insuficiente, baixa relevância, clareza pedagógica, risco de alucinação, citações inválidas e abstenção inadequada.
+
+Os indicadores consolidados exibidos no painel são médias das execuções retornadas pelo filtro, e não uma média ponderada por quantidade de casos. A lista histórica é limitada às 100 execuções mais recentes por consulta.
+
+### Endpoints
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/tutor/quality` | Consulta métricas, falhas e histórico com filtros opcionais `classId`, `model`, `from`, `to` e `limit` |
+| POST | `/api/tutor/evaluate` | Executa avaliação real e persiste métricas agregadas e resultados técnicos por caso |
+
+### Migração
+
+A persistência exige aplicar a migração `20261129010000_tutor_quality_dashboard` e regenerar o Prisma Client:
+
+```bash
+npm run db:generate --workspace @ived/api
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+```
+
+A migração não é aplicada automaticamente pelo código. Antes de homologação/produção, faça backup, valide o SQL e aplique a migração no banco correspondente. O painel só apresentará execuções realizadas após a implantação da persistência; avaliações anteriores não são reconstruídas a partir dos eventos de auditoria.
+
+### Limitações
+
+- A comparação de modelos depende de avaliações executadas com os modelos desejados e de filtros equivalentes; o painel não executa benchmarks automaticamente.
+- A versão do prompt e do corpus é registrada para rastreabilidade, mas alterações nessas versões precisam atualizar os identificadores no backend.
+- As notas do avaliador de IA são estimativas e exigem interpretação pedagógica humana.
+- Não há ainda gráficos temporais avançados, alertas automáticos ou exportação PDF.
