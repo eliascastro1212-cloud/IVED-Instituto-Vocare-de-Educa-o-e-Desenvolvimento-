@@ -798,7 +798,7 @@ async function extractKnowledgeText(file: Express.Multer.File) {
 }
 
 async function getRelevantKnowledgeChunks(classId: string, institutionId: string, includeDrafts: boolean, query: string) {
-  const chunks = await prisma.knowledgeChunk.findMany({
+  let chunks = await prisma.knowledgeChunk.findMany({
     where: { document: { is: { institutionId, classId, status: "READY", ...(includeDrafts ? {} : { isPublished: true }) } } },
     include: { document: { select: { title: true, originalName: true } } },
     orderBy: { createdAt: "desc" }, take: 1500,
@@ -819,9 +819,16 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
       const queryEmbedding = (await embedTexts([query])).embeddings[0];
       const vectorLiteral = JSON.stringify(queryEmbedding);
       const semanticRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL AND kc."id" = ANY($6::text[]) ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
-        institutionId, classId, includeDrafts, vectorLiteral, "READY", chunks.map((chunk) => chunk.id),
+        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
+        institutionId, classId, includeDrafts, vectorLiteral, "READY",
       );
+      const semanticIds = semanticRows.map((row) => row.id);
+      const existingIds = new Set(chunks.map((chunk) => chunk.id));
+      const additional = await prisma.knowledgeChunk.findMany({
+        where: { id: { in: semanticIds.filter((id) => !existingIds.has(id)) } },
+        include: { document: { select: { title: true, originalName: true } } },
+      });
+      chunks = chunks.concat(additional);
       semanticRank = new Map(semanticRows.map((row, index) => [row.id, index + 1]));
     } catch (error) { console.warn("TutorIA semantic retrieval unavailable; using lexical fallback:", error instanceof Error ? error.message : "unknown error"); }
   }
