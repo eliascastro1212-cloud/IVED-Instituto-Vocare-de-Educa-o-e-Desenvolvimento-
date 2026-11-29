@@ -417,8 +417,7 @@ app.post("/api/academic/courses/:courseId/subjects", authenticate, academicAcces
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Esta disciplina já existe neste curso." }); return; }
     next(error);
-  }});
-app.patch("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  }});app.patch("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
     const subjectId = String(req.params.subjectId);
     const parsed = z.object({ title: z.string().trim().min(2).max(160).optional(), description: z.string().trim().max(3000).nullable().optional(), position: z.number().int().min(0).max(1000).optional() }).refine((data) => Object.keys(data).length > 0).safeParse(req.body);
@@ -820,8 +819,8 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
       const queryEmbedding = (await embedTexts([query])).embeddings[0];
       const vectorLiteral = JSON.stringify(queryEmbedding);
       const semanticRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
-        institutionId, classId, includeDrafts, vectorLiteral, "READY",
+        'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL AND kc."id" = ANY($6::text[]) ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
+        institutionId, classId, includeDrafts, vectorLiteral, "READY", chunks.map((chunk) => chunk.id),
       );
       semanticRank = new Map(semanticRows.map((row, index) => [row.id, index + 1]));
     } catch (error) { console.warn("TutorIA semantic retrieval unavailable; using lexical fallback:", error instanceof Error ? error.message : "unknown error"); }
@@ -837,8 +836,7 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
   const group = await prisma.classGroup.findFirst({    where: { id: classId, institutionId },
-    include: {
-      course: { select: { title: true, description: true } },
+    include: {      course: { select: { title: true, description: true } },
       subject: { select: { title: true, description: true } },
       learningUnits: {
         where: includeDrafts ? {} : { isPublished: true },
@@ -893,6 +891,27 @@ app.get("/api/knowledge/classes/:classId/documents", authenticate, requireRoles(
   } catch (error) { next(error); }
 });
 
+app.post("/api/knowledge/classes/:classId/reindex", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    if (!(await canEditLearningClass(classId, req.authUser!))) { res.status(404).json({ error: "Turma não encontrada ou sem permissão." }); return; }
+    const missing = await prisma.$queryRawUnsafe<Array<{ id: string; content: string }>>(
+      'SELECT kc."id", kc."content" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND kc."embedding" IS NULL ORDER BY kd."createdAt" ASC, kc."position" ASC LIMIT $4',
+      req.authUser!.institutionId, classId, "READY", 500,
+    );
+    if (!missing.length) { res.json({ indexed: 0, remaining: 0, message: "Todos os trechos já possuem embeddings." }); return; }
+    const embedded = await embedTexts(missing.map((chunk) => chunk.content));
+    for (let index = 0; index < missing.length; index++) {
+      await prisma.$executeRawUnsafe('UPDATE "KnowledgeChunk" SET "embedding" = $1::vector, "embeddingModel" = $2 WHERE "id" = $3', JSON.stringify(embedded.embeddings[index]), embedded.model, missing[index].id);
+    }
+    const remaining = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
+      'SELECT COUNT(*)::bigint AS "count" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $3 AND kc."embedding" IS NULL',
+      req.authUser!.institutionId, classId, "READY",
+    );
+    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "KNOWLEDGE_CLASS_REINDEXED", entityType: "ClassGroup", entityId: classId, metadata: { indexed: missing.length, remaining: Number(remaining[0]?.count ?? 0) } } });
+    res.json({ indexed: missing.length, remaining: Number(remaining[0]?.count ?? 0), message: "Indexação semântica processada." });
+  } catch (error) { next(error); }
+});
 app.post("/api/knowledge/classes/:classId/documents", authenticate, requireRoles(...learningEditors), adminLimiter, requireSameOrigin, knowledgeUpload, async (req, res, next) => {
   try {
     const classId = String(req.params.classId);
