@@ -72,13 +72,14 @@ export function evaluateTutorDataset(cases: TutorEvaluationCase[]): TutorEvaluat
     };
   });
   const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+  const retrieval = results.filter((result, index) => cases[index].expectedChunkIds.length > 0);
   const abstention = results.filter((result) => result.abstentionCorrect !== null).map((result) => Number(result.abstentionCorrect));
   const contracts = results.filter((result) => result.answerContractPassed !== null).map((result) => Number(result.answerContractPassed));
   const metrics = {
-    recallAtK: mean(results.map((result) => result.recallAtK)),
-    precisionAtK: mean(results.map((result) => result.precisionAtK)),
-    meanReciprocalRank: mean(results.map((result) => result.reciprocalRank)),
-    hitRateAtK: mean(results.map((result) => Number(result.reciprocalRank > 0))),
+    recallAtK: mean(retrieval.map((result) => result.recallAtK)),
+    precisionAtK: mean(retrieval.map((result) => result.precisionAtK)),
+    meanReciprocalRank: mean(retrieval.map((result) => result.reciprocalRank)),
+    hitRateAtK: mean(retrieval.map((result) => Number(result.reciprocalRank > 0))),
     abstentionAccuracy: abstention.length ? mean(abstention) : null,
     answerContractPassRate: contracts.length ? mean(contracts) : null,
   };
@@ -88,7 +89,7 @@ export function evaluateTutorDataset(cases: TutorEvaluationCase[]): TutorEvaluat
     metrics,
     cases: results,
     interpretation: [
-      "Métricas de recuperação medem a posição dos trechos esperados no ranking lexical/semântico.",
+      "Métricas de recuperação são calculadas apenas nos casos com trechos relevantes esperados; consultas sem fonte são avaliadas separadamente pela abstenção.",
       "A verificação de abstenção e de frases usa respostas de exemplo do conjunto; não avalia uma geração real do modelo.",
       "Este relatório é uma linha de base determinística. A qualidade pedagógica real exige executar perguntas contra o provedor e revisão humana.",
     ],
