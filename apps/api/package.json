@@ -11,7 +11,8 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:bootstrap": "tsx src/scripts/provision.ts",
-    "test": "tsx --test src/knowledge-retrieval.test.ts"
+    "test": "tsx --test src/*.test.ts",
+    "evaluate:tutor": "tsx src/scripts/evaluate-tutor.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
