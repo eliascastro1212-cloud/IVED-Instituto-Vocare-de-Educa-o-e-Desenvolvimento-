@@ -94,6 +94,7 @@ model Subject {
   position Int @default(0)
   createdAt DateTime @default(now())
   classes ClassGroup[]
+  @@unique([courseId, title])
   @@index([courseId, position])
 }
 model ClassGroup {
@@ -111,6 +112,7 @@ model ClassGroup {
   endsAt DateTime?
   createdAt DateTime @default(now())
   enrollments Enrollment[]
+  @@unique([courseId, name])
   @@index([institutionId, courseId])
   @@index([teacherId])
 }
@@ -125,6 +127,7 @@ model Enrollment {
   completedAt DateTime?
   @@unique([studentId, classId])
   @@index([studentId, status])
+  @@index([classId, status])
 }
 model PasswordResetToken {
   id String @id @default(cuid())
