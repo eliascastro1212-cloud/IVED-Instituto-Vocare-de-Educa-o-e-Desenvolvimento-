@@ -10,6 +10,7 @@ import multer from "multer";
 import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { embedTexts, embeddingModel } from "./knowledge-embeddings.js";
+import { rankKnowledgeChunks } from "./knowledge-retrieval.js";
 import { z } from "zod";
 import { Prisma, PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus, AssessmentQuestionType, SubmissionStatus } from "@prisma/client";
 
@@ -798,22 +799,13 @@ async function extractKnowledgeText(file: Express.Multer.File) {
 }
 
 async function getRelevantKnowledgeChunks(classId: string, institutionId: string, includeDrafts: boolean, query: string) {
-  let chunks = await prisma.knowledgeChunk.findMany({
+  const chunks = await prisma.knowledgeChunk.findMany({
     where: { document: { is: { institutionId, classId, status: "READY", ...(includeDrafts ? {} : { isPublished: true }) } } },
     include: { document: { select: { title: true, originalName: true } } },
     orderBy: { createdAt: "desc" }, take: 1500,
   });
   if (!chunks.length) return "";
-  const stopWords = new Set(["para", "como", "mais", "menos", "sobre", "qual", "quais", "quando", "onde", "porque", "isso", "essa", "este", "esta", "dos", "das", "com", "sem", "uma", "uns", "the", "and", "that", "this", "from", "what"]);
-  const terms = [...new Set(query.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{4,}/g) ?? [])].filter((term) => !stopWords.has(term)).slice(0, 24);
-  const lexical = chunks.map((chunk) => {
-    const normalized = chunk.content.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    let score = 0;
-    for (const term of terms) { const occurrences = normalized.split(term).length - 1; if (occurrences) score += Math.min(occurrences, 4) * (term.length > 7 ? 1.5 : 1); }
-    return { chunk, score };
-  }).sort((a, b) => b.score - a.score || b.chunk.position - a.chunk.position);
-  const lexicalRank = new Map(lexical.filter((item) => item.score > 0).map((item, index) => [item.chunk.id, index + 1]));
-  let semanticRank = new Map<string, number>();
+  let semanticIds: string[] = [];
   if (query.trim() && process.env.TUTORAI_API_KEY) {
     try {
       const queryEmbedding = (await embedTexts([query])).embeddings[0];
@@ -822,23 +814,20 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
         'SELECT kc."id" FROM "KnowledgeChunk" kc INNER JOIN "KnowledgeDocument" kd ON kd."id" = kc."documentId" WHERE kd."institutionId" = $1 AND kd."classId" = $2 AND kd."status" = $5 AND ($3::boolean OR kd."isPublished" = TRUE) AND kc."embedding" IS NOT NULL AND kc."embeddingModel" = $6 ORDER BY kc."embedding" <=> $4::vector LIMIT 12',
         institutionId, classId, includeDrafts, vectorLiteral, "READY", embeddingModel(),
       );
-      const semanticIds = semanticRows.map((row) => row.id);
-      const existingIds = new Set(chunks.map((chunk) => chunk.id));
-      const additional = await prisma.knowledgeChunk.findMany({
-        where: { id: { in: semanticIds.filter((id) => !existingIds.has(id)) } },
-        include: { document: { select: { title: true, originalName: true } } },
-      });
-      chunks = chunks.concat(additional);
-      semanticRank = new Map(semanticRows.map((row, index) => [row.id, index + 1]));
-    } catch (error) { console.warn("TutorIA semantic retrieval unavailable; using lexical fallback:", error instanceof Error ? error.message : "unknown error"); }
+      semanticIds = semanticRows.map((row) => row.id);
+    } catch (error) {
+      console.warn("TutorIA semantic retrieval unavailable; using lexical fallback:", error instanceof Error ? error.message : "unknown error");
+    }
   }
-  const candidates = chunks.map((chunk) => {
-    const lRank = lexicalRank.get(chunk.id); const sRank = semanticRank.get(chunk.id);
-    const reciprocalRank = (lRank ? 1 / (60 + lRank) : 0) + (sRank ? 1 / (60 + sRank) : 0);
-    return { chunk, reciprocalRank, lexicalScore: lexical.find((item) => item.chunk.id === chunk.id)?.score ?? 0 };
-  }).filter((item) => item.reciprocalRank > 0 || item.lexicalScore > 0);
-  const selected = candidates.length ? candidates.sort((a, b) => b.reciprocalRank - a.reciprocalRank || b.lexicalScore - a.lexicalScore).slice(0, 12) : lexical.slice(0, 6).map((item) => ({ chunk: item.chunk }));
-  return selected.map(({ chunk }) => "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + " [chunk " + chunk.id + "]\n" + chunk.content).join("\n\n---\n\n");
+  const existingIds = new Set(chunks.map((chunk) => chunk.id));
+  const additional = semanticIds.length ? await prisma.knowledgeChunk.findMany({
+    where: { id: { in: semanticIds.filter((id) => !existingIds.has(id)) } },
+    include: { document: { select: { title: true, originalName: true } } },
+  }) : [];
+  const ranked = rankKnowledgeChunks([...chunks, ...additional], query, semanticIds, 12);
+  return ranked.map((chunk) =>
+    "FONTE: " + chunk.document.title + " (" + chunk.document.originalName + "), trecho " + (chunk.position + 1) + " [chunk " + chunk.id + "]\\n" + chunk.content
+  ).join("\\n\\n---\\n\\n");
 }
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
