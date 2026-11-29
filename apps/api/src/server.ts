@@ -7,7 +7,7 @@ import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import argon2 from "argon2";
 import { z } from "zod";
-import { PrismaClient, UserRole, UserStatus } from "@prisma/client";
+import { PrismaClient, UserRole, UserStatus, CourseStatus, EnrollmentStatus } from "@prisma/client";
 
 const app = express();
 const prisma = new PrismaClient();
@@ -297,6 +297,275 @@ app.patch("/api/admin/users/:userId/status", authenticate, requireRoles(UserRole
       return user;
     });
     res.json({ user: safeUser({ ...updated, lastLoginAt: updated.lastLoginAt }) });
+  } catch (error) { next(error); }
+});
+
+
+// Academic management: every query is restricted to the authenticated institution.
+const academicManagers = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.SECRETARY, UserRole.COORDINATOR] as const;
+const academicAccess = requireRoles(...academicManagers);
+const slugFromTitle = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+const auditAcademic = (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], actorId: string, action: string, entityType: string, entityId: string, metadata?: Record<string, unknown>) =>
+  tx.auditEvent.create({ data: { actorId, action, entityType, entityId, metadata: metadata as object | undefined } });
+
+app.get("/api/academic/courses", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
+  try {
+    const courses = await prisma.course.findMany({
+      where: { institutionId: req.authUser!.institutionId },
+      include: { _count: { select: { subjects: true, classes: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    res.json({ courses });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/academic/courses", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const parsed = z.object({
+      title: z.string().trim().min(3).max(160),
+      description: z.string().trim().max(4000).nullable().optional(),
+      status: z.nativeEnum(CourseStatus).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Informe um título válido e uma descrição de até 4.000 caracteres." }); return; }
+    const slug = slugFromTitle(parsed.data.title);
+    if (!slug) { res.status(400).json({ error: "Não foi possível gerar um identificador para este curso." }); return; }
+    const duplicate = await prisma.course.findUnique({ where: { institutionId_slug: { institutionId: req.authUser!.institutionId, slug } } });
+    if (duplicate) { res.status(409).json({ error: "Já existe um curso com título semelhante nesta instituição." }); return; }
+    const course = await prisma.$transaction(async (tx) => {
+      const created = await tx.course.create({ data: {
+        institutionId: req.authUser!.institutionId, title: parsed.data.title, slug,
+        description: parsed.data.description || null, status: parsed.data.status ?? CourseStatus.DRAFT,
+      } });
+      await auditAcademic(tx, req.authUser!.id, "COURSE_CREATED", "Course", created.id, { title: created.title });
+      return created;
+    });
+    res.status(201).json({ course });
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/academic/courses/:courseId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const parsed = z.object({
+      title: z.string().trim().min(3).max(160).optional(),
+      description: z.string().trim().max(4000).nullable().optional(),
+      status: z.nativeEnum(CourseStatus).optional(),
+    }).refine((data) => Object.keys(data).length > 0).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Nenhuma alteração válida foi informada." }); return; }
+    const current = await prisma.course.findFirst({ where: { id: courseId, institutionId: req.authUser!.institutionId } });
+    if (!current) { res.status(404).json({ error: "Curso não encontrado." }); return; }
+    const nextSlug = parsed.data.title ? slugFromTitle(parsed.data.title) : current.slug;
+    if (nextSlug !== current.slug) {
+      const duplicate = await prisma.course.findUnique({ where: { institutionId_slug: { institutionId: req.authUser!.institutionId, slug: nextSlug } } });
+      if (duplicate) { res.status(409).json({ error: "Já existe outro curso com título semelhante." }); return; }
+    }
+    const course = await prisma.$transaction(async (tx) => {
+      const updated = await tx.course.update({ where: { id: current.id }, data: {
+        ...(parsed.data.title ? { title: parsed.data.title, slug: nextSlug } : {}),
+        ...(parsed.data.description !== undefined ? { description: parsed.data.description || null } : {}),
+        ...(parsed.data.status ? { status: parsed.data.status } : {}),
+      } });
+      await auditAcademic(tx, req.authUser!.id, "COURSE_UPDATED", "Course", updated.id, { from: current.status, to: updated.status });
+      return updated;
+    });
+    res.json({ course });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/academic/courses/:courseId/subjects", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const course = await prisma.course.findFirst({ where: { id: courseId, institutionId: req.authUser!.institutionId }, select: { id: true } });
+    if (!course) { res.status(404).json({ error: "Curso não encontrado." }); return; }
+    const subjects = await prisma.subject.findMany({ where: { courseId }, include: { _count: { select: { classes: true } } }, orderBy: { position: "asc" } });
+    res.json({ subjects });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/academic/courses/:courseId/subjects", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const parsed = z.object({ title: z.string().trim().min(2).max(160), description: z.string().trim().max(3000).nullable().optional(), position: z.number().int().min(0).max(1000).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Informe o nome da disciplina e dados válidos." }); return; }
+    const course = await prisma.course.findFirst({ where: { id: courseId, institutionId: req.authUser!.institutionId } });
+    if (!course) { res.status(404).json({ error: "Curso não encontrado." }); return; }
+    const subject = await prisma.$transaction(async (tx) => {
+      const created = await tx.subject.create({ data: { courseId, title: parsed.data.title, description: parsed.data.description || null, position: parsed.data.position ?? 0 } });
+      await auditAcademic(tx, req.authUser!.id, "SUBJECT_CREATED", "Subject", created.id, { courseId, title: created.title });
+      return created;
+    });
+    res.status(201).json({ subject });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Esta disciplina já existe neste curso." }); return; }
+    next(error);
+  }
+});
+
+app.patch("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const subjectId = String(req.params.subjectId);
+    const parsed = z.object({ title: z.string().trim().min(2).max(160).optional(), description: z.string().trim().max(3000).nullable().optional(), position: z.number().int().min(0).max(1000).optional() }).refine((data) => Object.keys(data).length > 0).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Nenhuma alteração válida foi informada." }); return; }
+    const subject = await prisma.subject.findFirst({ where: { id: subjectId, course: { institutionId: req.authUser!.institutionId } } });
+    if (!subject) { res.status(404).json({ error: "Disciplina não encontrada." }); return; }
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.subject.update({ where: { id: subjectId }, data: parsed.data });
+      await auditAcademic(tx, req.authUser!.id, "SUBJECT_UPDATED", "Subject", value.id, { courseId: subject.courseId });
+      return value;
+    });
+    res.json({ subject: updated });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Já existe uma disciplina com este nome no curso." }); return; }
+    next(error);
+  }
+});
+
+app.delete("/api/academic/subjects/:subjectId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const subjectId = String(req.params.subjectId);
+    const subject = await prisma.subject.findFirst({ where: { id: subjectId, course: { institutionId: req.authUser!.institutionId } }, include: { _count: { select: { classes: true } } } });
+    if (!subject) { res.status(404).json({ error: "Disciplina não encontrada." }); return; }
+    if (subject._count.classes > 0) { res.status(409).json({ error: "A disciplina está vinculada a uma ou mais turmas e não pode ser excluída." }); return; }
+    await prisma.$transaction(async (tx) => {
+      await tx.subject.delete({ where: { id: subjectId } });
+      await auditAcademic(tx, req.authUser!.id, "SUBJECT_DELETED", "Subject", subjectId, { courseId: subject.courseId });
+    });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+app.get("/api/academic/classes", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
+  try {
+    const classes = await prisma.classGroup.findMany({
+      where: { institutionId: req.authUser!.institutionId },
+      include: { course: { select: { id: true, title: true } }, subject: { select: { id: true, title: true } }, teacher: { select: { id: true, name: true, email: true } }, _count: { select: { enrollments: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    res.json({ classes });
+  } catch (error) { next(error); }
+});
+
+const classInput = z.object({
+  name: z.string().trim().min(2).max(140),
+  courseId: z.string().min(1),
+  subjectId: z.string().min(1).nullable().optional(),
+  teacherId: z.string().min(1).nullable().optional(),
+  startsAt: z.string().datetime().nullable().optional(),
+  endsAt: z.string().datetime().nullable().optional(),
+}).refine((data) => !data.startsAt || !data.endsAt || new Date(data.endsAt) > new Date(data.startsAt), { message: "A data final deve ser posterior à inicial." });
+
+async function validateClassRelations(institutionId: string, data: z.infer<typeof classInput>) {
+  const course = await prisma.course.findFirst({ where: { id: data.courseId, institutionId } });
+  if (!course || course.status === CourseStatus.ARCHIVED) return "Selecione um curso válido e não arquivado.";
+  if (data.subjectId) {
+    const subject = await prisma.subject.findFirst({ where: { id: data.subjectId, courseId: course.id } });
+    if (!subject) return "A disciplina selecionada não pertence ao curso informado.";
+  }
+  if (data.teacherId) {
+    const teacher = await prisma.user.findFirst({ where: { id: data.teacherId, institutionId, role: UserRole.TEACHER, status: UserStatus.ACTIVE } });
+    if (!teacher) return "O professor deve possuir conta ativa nesta instituição.";
+  }
+  return null;
+}
+
+app.post("/api/academic/classes", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const parsed = classInput.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Dados da turma inválidos. Confira nome, curso e período." }); return; }
+    const relationError = await validateClassRelations(req.authUser!.institutionId, parsed.data);
+    if (relationError) { res.status(400).json({ error: relationError }); return; }
+    const group = await prisma.$transaction(async (tx) => {
+      const created = await tx.classGroup.create({ data: {
+        institutionId: req.authUser!.institutionId, name: parsed.data.name, courseId: parsed.data.courseId,
+        subjectId: parsed.data.subjectId || null, teacherId: parsed.data.teacherId || null,
+        startsAt: parsed.data.startsAt ? new Date(parsed.data.startsAt) : null,
+        endsAt: parsed.data.endsAt ? new Date(parsed.data.endsAt) : null,
+      }, include: { course: { select: { title: true } }, subject: { select: { title: true } }, teacher: { select: { name: true } } } });
+      await auditAcademic(tx, req.authUser!.id, "CLASS_CREATED", "ClassGroup", created.id, { courseId: created.courseId });
+      return created;
+    });
+    res.status(201).json({ class: group });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Já existe uma turma com esse nome neste curso." }); return; }
+    next(error);
+  }
+});
+
+app.patch("/api/academic/classes/:classId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const classId = String(req.params.classId);
+    const current = await prisma.classGroup.findFirst({ where: { id: classId, institutionId: req.authUser!.institutionId } });
+    if (!current) { res.status(404).json({ error: "Turma não encontrada." }); return; }
+    const parsed = classInput.partial().refine((data) => Object.keys(data).length > 0).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Nenhuma alteração válida foi informada." }); return; }
+    const merged = { ...current, ...parsed.data, startsAt: parsed.data.startsAt === undefined ? current.startsAt?.toISOString() ?? null : parsed.data.startsAt, endsAt: parsed.data.endsAt === undefined ? current.endsAt?.toISOString() ?? null : parsed.data.endsAt, subjectId: parsed.data.subjectId === undefined ? current.subjectId : parsed.data.subjectId, teacherId: parsed.data.teacherId === undefined ? current.teacherId : parsed.data.teacherId };
+    const relationError = await validateClassRelations(req.authUser!.institutionId, merged as z.infer<typeof classInput>);
+    if (relationError) { res.status(400).json({ error: relationError }); return; }
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.classGroup.update({ where: { id: classId }, data: {
+        ...(parsed.data.name ? { name: parsed.data.name } : {}),
+        ...(parsed.data.courseId ? { courseId: parsed.data.courseId } : {}),
+        ...(parsed.data.subjectId !== undefined ? { subjectId: parsed.data.subjectId || null } : {}),
+        ...(parsed.data.teacherId !== undefined ? { teacherId: parsed.data.teacherId || null } : {}),
+        ...(parsed.data.startsAt !== undefined ? { startsAt: parsed.data.startsAt ? new Date(parsed.data.startsAt) : null } : {}),
+        ...(parsed.data.endsAt !== undefined ? { endsAt: parsed.data.endsAt ? new Date(parsed.data.endsAt) : null } : {}),
+      }, include: { course: { select: { title: true } }, subject: { select: { title: true } }, teacher: { select: { name: true } } } });
+      await auditAcademic(tx, req.authUser!.id, "CLASS_UPDATED", "ClassGroup", value.id, { courseId: value.courseId });
+      return value;
+    });
+    res.json({ class: updated });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Já existe uma turma com esse nome neste curso." }); return; }
+    next(error);
+  }
+});
+
+app.get("/api/academic/enrollments", authenticate, academicAccess, adminLimiter, async (req, res, next) => {
+  try {
+    const enrollments = await prisma.enrollment.findMany({
+      where: { class: { institutionId: req.authUser!.institutionId } },
+      include: { student: { select: { id: true, name: true, email: true } }, class: { include: { course: { select: { title: true } }, subject: { select: { title: true } } } } },
+      orderBy: { enrolledAt: "desc" }, take: 500,
+    });
+    res.json({ enrollments });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/academic/enrollments", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const parsed = z.object({ studentId: z.string().min(1), classId: z.string().min(1), status: z.nativeEnum(EnrollmentStatus).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Selecione um aluno e uma turma válidos." }); return; }
+    const [student, group] = await Promise.all([
+      prisma.user.findFirst({ where: { id: parsed.data.studentId, institutionId: req.authUser!.institutionId, role: UserRole.STUDENT, status: UserStatus.ACTIVE } }),
+      prisma.classGroup.findFirst({ where: { id: parsed.data.classId, institutionId: req.authUser!.institutionId } }),
+    ]);
+    if (!student) { res.status(400).json({ error: "O aluno precisa estar ativo e pertencer a esta instituição." }); return; }
+    if (!group) { res.status(400).json({ error: "A turma selecionada não pertence a esta instituição." }); return; }
+    const enrollment = await prisma.$transaction(async (tx) => {
+      const created = await tx.enrollment.create({ data: { studentId: student.id, classId: group.id, status: parsed.data.status ?? EnrollmentStatus.ACTIVE }, include: { student: { select: { id: true, name: true, email: true } }, class: { include: { course: { select: { title: true } } } } } });
+      await auditAcademic(tx, req.authUser!.id, "ENROLLMENT_CREATED", "Enrollment", created.id, { studentId: student.id, classId: group.id, status: created.status });
+      return created;
+    });
+    res.status(201).json({ enrollment });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Este aluno já possui matrícula nesta turma." }); return; }
+    next(error);
+  }
+});
+
+app.patch("/api/academic/enrollments/:enrollmentId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
+  try {
+    const enrollmentId = String(req.params.enrollmentId);
+    const parsed = z.object({ status: z.nativeEnum(EnrollmentStatus) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Situação de matrícula inválida." }); return; }
+    const current = await prisma.enrollment.findFirst({ where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId } } });
+    if (!current) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, completedAt: parsed.data.status === EnrollmentStatus.COMPLETED ? new Date() : null } });
+      await auditAcademic(tx, req.authUser!.id, "ENROLLMENT_STATUS_CHANGED", "Enrollment", value.id, { from: current.status, to: value.status });
+      return value;
+    });
+    res.json({ enrollment: updated });
   } catch (error) { next(error); }
 });
 
