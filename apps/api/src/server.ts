@@ -84,6 +84,7 @@ app.get("/api/health", async (_req, res) => {
 app.post("/api/auth/login", authLimiter, requireSameOrigin, async (req, res, next) => {
   try {
     const parsed = z.object({
+      institutionSlug: z.string().trim().min(2).max(80).toLowerCase(),
       email: z.string().trim().email().max(254),
       password: z.string().min(1).max(128),
     }).safeParse(req.body);
@@ -92,8 +93,9 @@ app.post("/api/auth/login", authLimiter, requireSameOrigin, async (req, res, nex
       return;
     }
     const email = parsed.data.email.toLowerCase();
-    const candidates = await prisma.user.findMany({ where: { email }, take: 2 });
-    const user = candidates.length === 1 ? candidates[0] : null;
+    const user = await prisma.user.findFirst({
+      where: { email, institution: { slug: parsed.data.institutionSlug } },
+    });
     const matches = user
       ? await argon2.verify(user.passwordHash, parsed.data.password).catch(() => false)
       : false;
