@@ -81,7 +81,7 @@ model User {
   taughtClasses ClassGroup[] @relation("ClassTeacher")
   enrollments Enrollment[]
   lessonProgress StudentLessonProgress[]
-  certificates Certificate[]
+  certificates Certificate[] @relation("CertificateStudent")
   auditEvents AuditEvent[] @relation("AuditActor")
   tutorQualityRuns TutorEvaluationRun[] @relation("TutorQualityCreator")
   gradedSubmissions AssessmentSubmission[] @relation("SubmissionGrader")
@@ -338,8 +338,9 @@ model Certificate {
   enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   institutionId String
   classId String
+  class ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
   studentId String
-  student User @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  student User @relation("CertificateStudent", fields: [studentId], references: [id], onDelete: Restrict)
   courseTitle String
   studentName String
   verificationCode String @unique
