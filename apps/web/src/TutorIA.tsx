@@ -36,7 +36,7 @@ export default function TutorIA({ classId, role, onUseDraft }: { classId: string
   const [warning, setWarning] = useState("");
   const [evaluationQuestion, setEvaluationQuestion] = useState("");
   const [evaluationExpected, setEvaluationExpected] = useState("");
-  const [evaluationCriteria, setEvaluationCriteria] = useState("Precisão conceitual\\nAderência ao material\\nClareza pedagógica");
+  const [evaluationCriteria, setEvaluationCriteria] = useState("Precisão conceitual\nAderência ao material\nClareza pedagógica");
   const [evaluationAbstain, setEvaluationAbstain] = useState(false);
   const [evaluationReport, setEvaluationReport] = useState<LiveEvaluationReport | null>(null);
   const [evaluationError, setEvaluationError] = useState("");
@@ -78,7 +78,7 @@ export default function TutorIA({ classId, role, onUseDraft }: { classId: string
           id: "avaliacao-docente-01",
           question: evaluationQuestion,
           expectedAnswer: evaluationExpected,
-          evaluationCriteria: evaluationCriteria.split("\\n").map((item) => item.trim()).filter(Boolean),
+          evaluationCriteria: evaluationCriteria.split("\n").map((item) => item.trim()).filter(Boolean),
           shouldAbstain: evaluationAbstain,
         }],
       });
