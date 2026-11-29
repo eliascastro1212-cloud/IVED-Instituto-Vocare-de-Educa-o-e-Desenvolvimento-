@@ -553,7 +553,7 @@ app.get("/api/academic/enrollments", authenticate, academicAccess, adminLimiter,
 
 app.post("/api/academic/enrollments", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
-    const parsed = z.object({ studentId: z.string().min(1), classId: z.string().min(1), status: z.nativeEnum(EnrollmentStatus).optional() }).safeParse(req.body);
+    const parsed = z.object({ studentId: z.string().min(1), classId: z.string().min(1), status: z.enum(["PENDING", "ACTIVE"]).optional() }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: "Selecione um aluno e uma turma válidos." }); return; }
     const [student, group] = await Promise.all([
       prisma.user.findFirst({ where: { id: parsed.data.studentId, institutionId: req.authUser!.institutionId, role: UserRole.STUDENT, status: UserStatus.ACTIVE } }),
@@ -576,10 +576,11 @@ app.post("/api/academic/enrollments", authenticate, academicAccess, adminLimiter
 app.patch("/api/academic/enrollments/:enrollmentId", authenticate, academicAccess, adminLimiter, requireSameOrigin, async (req, res, next) => {
   try {
     const enrollmentId = String(req.params.enrollmentId);
-    const parsed = z.object({ status: z.nativeEnum(EnrollmentStatus) }).safeParse(req.body);
-    if (!parsed.success) { res.status(400).json({ error: "Situação de matrícula inválida." }); return; }
+    const parsed = z.object({ status: z.enum(["PENDING", "ACTIVE", "CANCELLED"]) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Situação de matrícula inválida. A conclusão acadêmica ocorre somente após a emissão do certificado." }); return; }
     const current = await prisma.enrollment.findFirst({ where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId } } });
     if (!current) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
+    if (current.status === EnrollmentStatus.COMPLETED) { res.status(409).json({ error: "Matrículas concluídas não podem ser alteradas por este fluxo." }); return; }
     const updated = await prisma.$transaction(async (tx) => {
       const value = await tx.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, completedAt: parsed.data.status === EnrollmentStatus.COMPLETED ? new Date() : null } });
       await auditAcademic(tx, req.authUser!.id, "ENROLLMENT_STATUS_CHANGED", "Enrollment", value.id, { from: current.status, to: value.status });
