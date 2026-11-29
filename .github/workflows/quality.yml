@@ -12,6 +12,22 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: ived
+          POSTGRES_USER: ived
+          POSTGRES_PASSWORD: ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ived -d ived"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql://ived:ci-password@localhost:5432/ived?schema=public
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,9 +39,9 @@ jobs:
         run: npm install
       - name: Generate Prisma Client
         run: npm run db:generate --workspace @ived/api
-        env:
-          DATABASE_URL: postgresql://ived:ci-password@localhost:5432/ived?schema=public
-      - name: TutorIA retrieval tests
+      - name: Apply all database migrations
+        run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+      - name: Automated API tests
         run: npm run test --workspace @ived/api
       - name: Typecheck
         run: npm run typecheck
