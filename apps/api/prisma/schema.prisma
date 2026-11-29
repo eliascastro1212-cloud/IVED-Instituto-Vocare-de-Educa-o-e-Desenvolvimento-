@@ -50,6 +50,10 @@ enum SubmissionStatus {
   PENDING_REVIEW
   GRADED
 }
+enum KnowledgeDocumentStatus {
+  READY
+  FAILED
+}
 model Institution {
   id String @id @default(cuid())
   name String
@@ -79,6 +83,7 @@ model User {
   auditEvents AuditEvent[] @relation("AuditActor")
   gradedSubmissions AssessmentSubmission[] @relation("SubmissionGrader")
   assessmentSubmissions AssessmentSubmission[] @relation("SubmissionStudent")
+  uploadedKnowledgeDocuments KnowledgeDocument[] @relation("KnowledgeUploader")
   @@unique([institutionId, email])
   @@index([institutionId, role, status])
 }
@@ -136,6 +141,7 @@ model ClassGroup {
   enrollments Enrollment[]
   learningUnits LearningUnit[]
   assessments Assessment[]
+  knowledgeDocuments KnowledgeDocument[]
   @@unique([courseId, name])
   @@index([institutionId, courseId])
   @@index([teacherId])
@@ -294,4 +300,39 @@ model AuditEvent {
   createdAt DateTime @default(now())
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
+}
+
+model KnowledgeDocument {
+  id String @id @default(cuid())
+  institutionId String
+  classId String
+  class ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+  uploadedById String
+  uploadedBy User @relation("KnowledgeUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  title String
+  originalName String
+  mimeType String
+  sizeBytes Int
+  checksum String
+  extractedText String @db.Text
+  status KnowledgeDocumentStatus @default(READY)
+  isPublished Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  chunks KnowledgeChunk[]
+  @@unique([classId, checksum])
+  @@index([institutionId, classId, isPublished, status])
+  @@index([uploadedById, createdAt])
+}
+
+model KnowledgeChunk {
+  id String @id @default(cuid())
+  documentId String
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position Int
+  content String @db.Text
+  tokenCount Int @default(0)
+  createdAt DateTime @default(now())
+  @@unique([documentId, position])
+  @@index([documentId, position])
 }
