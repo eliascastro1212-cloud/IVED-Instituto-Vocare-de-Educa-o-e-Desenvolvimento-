@@ -56,7 +56,8 @@ async function login(institutionSlug: string, email: string) {
 }
 
 async function activate(cookie: string, name: string, role: "TEACHER" | "STUDENT") {
-  const email = `${role.toLowerCase()}+${suffix}@ived.invalid`;
+  const normalizedName = name.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const email = `${role.toLowerCase()}-${normalizedName}-${suffix}@ived.invalid`;
   const invited = await api("/api/admin/users", {
     method: "POST", cookie, expected: 201,
     body: { name, email, role },
