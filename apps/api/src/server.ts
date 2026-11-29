@@ -780,11 +780,11 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         const graded = assessmentGrades.filter((item) => item.grade !== null);
         const totalWeight = graded.reduce((sum, item) => sum + item.weight, 0);
         const average = totalWeight ? Math.round(graded.reduce((sum, item) => sum + (item.grade! * item.weight), 0) / totalWeight * 100) / 100 : null;
-        const hasPending = assessmentGrades.some((item) => item.status === "PENDING");
+        const hasPending = assessmentGrades.some((item) => item.status !== SubmissionStatus.GRADED);
         const status = average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
         const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
         const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
-        const allAssessmentsGraded = assessmentGrades.every((item) => item.status === "GRADED");
+        const allAssessmentsGraded = assessmentGrades.every((item) => item.status === SubmissionStatus.GRADED);
         const academicApproved = group.assessments.length === 0 || (average !== null && average >= passingAverage && allAssessmentsGraded);
         const eligibleForCertificate = (progressPercent ?? 0) >= completionRequiredPercent && academicApproved;
         return {
