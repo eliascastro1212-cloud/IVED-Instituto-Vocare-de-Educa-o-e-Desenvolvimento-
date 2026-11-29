@@ -792,6 +792,10 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
           average, status, passingAverage, recoveryMinimum, assessmentGrades,
           completedLessons,
           totalLessons: publishedLessonCount, progressPercent,
+          unitProgress: group.learningUnits.map((unit) => {
+            const completed = unit.lessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
+            return { unitId: unit.id, title: unit.title, completedLessons: completed, totalLessons: unit.lessons.length, progressPercent: unit.lessons.length ? Math.round(completed / unit.lessons.length * 100) : 0 };
+          }),
           certificate: enrollment.certificate,
           eligibleForCertificate,
         };
