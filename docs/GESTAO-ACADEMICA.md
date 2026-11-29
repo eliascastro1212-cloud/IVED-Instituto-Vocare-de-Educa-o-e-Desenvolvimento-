@@ -1,0 +1,75 @@
+# IVED — Gestão acadêmica: cursos, disciplinas, turmas e matrículas
+
+## Escopo implementado
+
+Esta etapa entrega o núcleo administrativo acadêmico do portal:
+
+- Cadastro e edição de cursos, com estados rascunho, publicado e arquivado.
+- Cadastro, ordenação e exclusão protegida de disciplinas vinculadas a cursos.
+- Criação e edição de turmas, vinculadas a curso e, opcionalmente, disciplina e professor.
+- Registro de período inicial e final da turma.
+- Matrícula de alunos ativos em turmas da mesma instituição.
+- Gestão de situação da matrícula: pendente, ativa, concluída ou cancelada.
+- Registro de eventos acadêmicos na trilha de auditoria.
+
+## Perfis autorizados
+
+As rotas acadêmicas aceitam ADMIN, SUPER_ADMIN, SECRETARY e COORDINATOR. As permissões são validadas pela API em cada requisição. A interface não substitui a autorização do servidor.
+
+As rotas de usuários e convites permanecem restritas a ADMIN e SUPER_ADMIN.
+
+## Regras de integridade
+
+1. Todas as consultas e mutações acadêmicas são limitadas pelo `institutionId` da sessão autenticada.
+2. Cursos arquivados não aceitam novas turmas.
+3. A disciplina selecionada deve pertencer ao curso da turma.
+4. O professor atribuído deve ter conta ativa, perfil TEACHER e pertencer à instituição.
+5. O aluno matriculado deve ter conta ativa, perfil STUDENT e pertencer à instituição.
+6. Não é permitido repetir matrícula do mesmo aluno na mesma turma.
+7. Não é permitido repetir o nome de disciplina no mesmo curso ou o nome de turma no mesmo curso.
+8. Uma disciplina vinculada a turma não pode ser excluída.
+9. O término da turma deve ser posterior ao início.
+10. Mudanças relevantes geram eventos em AuditEvent.
+
+## Endpoints
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/academic/people` | Lista alunos e professores ativos da instituição |
+| GET | `/api/academic/courses` | Lista cursos e contadores |
+| POST | `/api/academic/courses` | Cria curso |
+| PATCH | `/api/academic/courses/:courseId` | Atualiza curso e situação |
+| GET | `/api/academic/courses/:courseId/subjects` | Lista disciplinas do curso |
+| POST | `/api/academic/courses/:courseId/subjects` | Cria disciplina |
+| PATCH | `/api/academic/subjects/:subjectId` | Atualiza disciplina |
+| DELETE | `/api/academic/subjects/:subjectId` | Exclui disciplina sem turmas vinculadas |
+| GET | `/api/academic/classes` | Lista turmas |
+| POST | `/api/academic/classes` | Cria turma |
+| PATCH | `/api/academic/classes/:classId` | Atualiza turma |
+| GET | `/api/academic/enrollments` | Lista matrículas |
+| POST | `/api/academic/enrollments` | Registra matrícula |
+| PATCH | `/api/academic/enrollments/:enrollmentId` | Atualiza situação da matrícula |
+
+As rotas de escrita exigem autenticação, perfil autorizado, validação de dados e verificação de origem.
+
+## Banco de dados e migração
+
+O modelo Prisma agora inclui unicidade por disciplina/curso, turma/curso e aluno/turma, além de índices para consulta de matrículas por turma e situação.
+
+A migração inicial está em `apps/api/prisma/migrations/20261128190000_academic_foundation/migration.sql`. Ela cria as tabelas, enums, índices e chaves estrangeiras do esquema atual.
+
+Para aplicar em ambiente local, configure `DATABASE_URL` em `apps/api/.env` e execute na raiz:
+
+```bash
+npm install
+npm run db:generate --workspace @ived/api
+npm run db:migrate --workspace @ived/api
+```
+
+O comando `db:migrate` usa Prisma Migrate em modo de desenvolvimento. Em homologação/produção, depois de validar a migração e configurar o banco, utilize `npx prisma migrate deploy --schema apps/api/prisma/schema.prisma`.
+
+A migração ainda não foi aplicada a um banco real nesta etapa. Faça backup antes de aplicar em ambiente que já contenha dados.
+
+## Fora do escopo desta etapa
+
+Ainda não estão implementados: matriz curricular com carga horária e pré-requisitos, calendário acadêmico, aulas e conteúdos, sala virtual, atividades, avaliações, notas, frequência, certificados, cobrança e matrícula pública. O painel do professor e a área do aluno também permanecem como próximas fases.
