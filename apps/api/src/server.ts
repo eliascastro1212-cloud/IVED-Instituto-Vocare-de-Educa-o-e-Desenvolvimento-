@@ -860,11 +860,11 @@ app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, re
     const settings = classData.academicSettings;
     const required = settings?.completionRequiredPercent ?? 100;
     const passing = settings?.passingAverage ?? 7;
-    const assessments = await prisma.assessment.findMany({ where: { classId: enrollment.classId, institutionId: req.authUser!.institutionId, isPublished: true }, include: { submissions: { where: { studentId: enrollment.studentId, status: SubmissionStatus.GRADED }, orderBy: { attempt: "desc" }, take: 1 } } });
-    const grades = assessments.map((assessment) => ({ assessment, submission: assessment.submissions[0] })).filter((item) => item.submission?.score != null);
+    const assessments = await prisma.assessment.findMany({ where: { classId: enrollment.classId, institutionId: req.authUser!.institutionId, isPublished: true }, include: { submissions: { where: { studentId: enrollment.studentId }, orderBy: { attempt: "desc" }, take: 1 } } });
+    const grades = assessments.map((assessment) => ({ assessment, submission: assessment.submissions[0] })).filter((item) => item.submission?.status === SubmissionStatus.GRADED && item.submission.score != null);
     const weight = grades.reduce((sum, item) => sum + item.assessment.weight, 0);
     const average = weight ? grades.reduce((sum, item) => sum + (item.submission!.score! / item.assessment.totalPoints * 10) * item.assessment.weight, 0) / weight : null;
-    const allGraded = assessments.every((assessment) => assessment.submissions.length > 0);
+    const allGraded = assessments.every((assessment) => assessment.submissions[0]?.status === SubmissionStatus.GRADED);
     const approved = assessments.length === 0 || (average !== null && average >= passing && allGraded);
     if (completionPercent < required || !approved) { res.status(422).json({ error: "Certificado indisponível: conclua a trilha e atenda aos critérios acadêmicos.", completionPercent: Math.round(completionPercent), requiredPercent: required, average, passingAverage: passing }); return; }
     const certificate = enrollment.certificate ?? await prisma.certificate.create({ data: { enrollmentId, institutionId: req.authUser!.institutionId, classId: enrollment.classId, studentId: enrollment.studentId, studentName: enrollment.student.name, courseTitle: classData.course.title, verificationCode: randomBytes(12).toString("hex").toUpperCase() } });
