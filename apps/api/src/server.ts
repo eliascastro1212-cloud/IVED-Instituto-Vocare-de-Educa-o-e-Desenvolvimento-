@@ -835,8 +835,10 @@ async function getRelevantKnowledgeChunks(classId: string, institutionId: string
 }
 
 async function getTutorClassContext(classId: string, institutionId: string, includeDrafts: boolean, query = "") {
-  const group = await prisma.classGroup.findFirst({    where: { id: classId, institutionId },
-    include: {      course: { select: { title: true, description: true } },
+  const group = await prisma.classGroup.findFirst({
+    where: { id: classId, institutionId },
+    include: {
+      course: { select: { title: true, description: true } },
       subject: { select: { title: true, description: true } },
       learningUnits: {
         where: includeDrafts ? {} : { isPublished: true },
@@ -848,7 +850,8 @@ async function getTutorClassContext(classId: string, institutionId: string, incl
             include: { materials: { select: { title: true, url: true, type: true } } },
           },
         },
-      },    },
+      },
+    },
   });
   if (!group) return null;
   const lessonMaterial = group.learningUnits.flatMap((unit) => [
