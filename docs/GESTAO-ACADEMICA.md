@@ -103,3 +103,20 @@ O servidor verifica a instituição, a matrícula ativa do aluno e a atribuiçã
 ### Limites desta entrega
 
 Esta fase não inclui ainda upload/armazenamento de arquivos, player de vídeo incorporado, transmissão ao vivo, atividades, avaliações, notas, frequência, acompanhamento de progresso, fóruns ou mensagens. Materiais são cadastrados por URL externa. A migração do banco precisa ser aplicada e validada antes de disponibilizar o módulo em ambiente executável.
+
+
+## Atividades e avaliações
+
+O módulo permite criar avaliações por turma, com questões objetivas e discursivas, pontuação, nota mínima, prazo e limite de tentativas. Uma avaliação pode ser vinculada opcionalmente a uma aula. Questões de múltipla escolha e verdadeiro/falso recebem correção automática; respostas curtas e dissertativas aguardam correção manual. O aluno realiza avaliações publicadas e acompanha o estado da entrega. Professor, coordenação e administração consultam entregas, atribuem pontuação por questão e registram feedback. Criação, publicação, envio e correção geram eventos de auditoria.
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| GET | `/api/learning/classes/:classId/assessments` | Lista avaliações |
+| POST | `/api/learning/classes/:classId/assessments` | Cria avaliação e questões |
+| PATCH | `/api/learning/assessments/:assessmentId/publish` | Publica/retira avaliação |
+| GET | `/api/learning/assessments/:assessmentId` | Consulta avaliação sem expor gabarito ao aluno |
+| POST | `/api/learning/assessments/:assessmentId/submit` | Envia tentativa |
+| GET | `/api/learning/assessments/:assessmentId/submissions` | Consulta entregas |
+| PATCH | `/api/learning/submissions/:submissionId/grade` | Corrige respostas discursivas e registra feedback |
+
+O servidor valida instituição, matrícula ativa, professor responsável, prazo e limite de tentativas. Liberação programada de gabarito, reabertura de tentativas e revisão de nota não fazem parte desta fase.
