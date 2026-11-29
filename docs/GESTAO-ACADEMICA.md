@@ -154,7 +154,8 @@ Configure no ambiente da API, nunca no frontend:
 
 - `TUTORAI_API_KEY`: chave secreta do provedor.
 - `TUTORAI_BASE_URL`: endpoint-base compatível com Chat Completions (padrão OpenAI).
-- `TUTORAI_MODEL`: identificador do modelo (padrão `gpt-4o-mini`).
+- `TUTORAI_MODEL`: identificador do modelo de linguagem (padrão `gpt-4o-mini`).
+- `TUTORAI_EMBEDDING_MODEL`: modelo de embeddings compatível com vetores de 1.536 dimensões (padrão `text-embedding-3-small`). Alterar o modelo faz com que os trechos sejam reindexados pelo botão **Indexar materiais anteriores** na biblioteca da turma.
 
 Sem a chave, os endpoints respondem com indisponibilidade controlada; o portal não simula respostas. A integração requer conectividade de saída do servidor para o provedor configurado. Os custos e limites de uso dependem da conta/provedor contratado.
 
