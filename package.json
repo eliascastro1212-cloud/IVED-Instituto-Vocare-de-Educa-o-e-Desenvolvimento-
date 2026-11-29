@@ -1,0 +1,16 @@
+{
+  "name": "ived-portal-academico",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "concurrently \"npm:dev --workspace @ived/web\" \"npm:dev --workspace @ived/api\"",
+    "build": "npm run build --workspace @ived/web && npm run build --workspace @ived/api",
+    "typecheck": "npm run typecheck --workspace @ived/web && npm run typecheck --workspace @ived/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": { "node": ">=20.0.0" }
+}
