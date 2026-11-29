@@ -739,7 +739,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         subject: { select: { title: true } },
         academicSettings: true,
         enrollments: {
-          where: user.role === UserRole.STUDENT ? { studentId: user.id, status: EnrollmentStatus.ACTIVE } : { status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } },
+          where: user.role === UserRole.STUDENT ? { studentId: user.id, status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } } : { status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] } },
           include: {
             student: { select: { id: true, name: true, email: true } },
             certificate: true,
@@ -781,7 +781,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         const totalWeight = graded.reduce((sum, item) => sum + item.weight, 0);
         const average = totalWeight ? Math.round(graded.reduce((sum, item) => sum + (item.grade! * item.weight), 0) / totalWeight * 100) / 100 : null;
         const hasPending = assessmentGrades.some((item) => item.status !== SubmissionStatus.GRADED);
-        const status = average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
+        const status = assessmentGrades.length === 0 ? "APPROVED" : average === null ? "AWAITING_GRADES" : hasPending ? "IN_PROGRESS" : average >= passingAverage ? "APPROVED" : average >= recoveryMinimum ? "RECOVERY" : "FAILED";
         const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
         const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
         const allAssessmentsGraded = assessmentGrades.every((item) => item.status === SubmissionStatus.GRADED);
@@ -796,7 +796,7 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
           eligibleForCertificate,
         };
       });
-      const classGrades = students.filter((student) => student.average !== null);
+      const classGrades = students.filter((student) => student.average !== null && student.status !== "IN_PROGRESS");
       return {
         classId: group.id, className: group.name, courseTitle: group.course.title, subjectTitle: group.subject?.title ?? null,
         settings: { passingAverage, recoveryMinimum, completionRequiredPercent },
@@ -849,7 +849,7 @@ app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, re
     const enrollmentId = String(req.params.enrollmentId);
     const enrollment = await prisma.enrollment.findFirst({
       where: { id: enrollmentId, class: { institutionId: req.authUser!.institutionId, ...(req.authUser!.role === UserRole.TEACHER ? { teacherId: req.authUser!.id } : {}) }, ...(req.authUser!.role === UserRole.STUDENT ? { studentId: req.authUser!.id } : {}) },
-      include: { student: { select: { id: true, name: true } }, class: { include: { course: { select: { title: true } }, academicSettings: true, learningUnits: { where: { isPublished: true }, include: { lessons: { where: { isPublished: true }, select: { id: true } } } }, assessments: { where: { isPublished: true }, include: { submissions: { where: { studentId: undefined, status: SubmissionStatus.GRADED }, orderBy: { attempt: "desc" }, select: { score: true, assessmentId: true } } } } } }, certificate: true },
+      include: { student: { select: { id: true, name: true } }, class: { include: { course: { select: { title: true } }, academicSettings: true, learningUnits: { where: { isPublished: true }, include: { lessons: { where: { isPublished: true }, select: { id: true } } } }, assessments: { where: { isPublished: true } } } }, certificate: true },
     });
     if (!enrollment || ![EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED].includes(enrollment.status)) { res.status(404).json({ error: "Matrícula ativa não encontrada." }); return; }
     if (req.authUser!.role === UserRole.TEACHER && !(await canEditLearningClass(enrollment.classId, req.authUser!))) { res.status(404).json({ error: "Matrícula não encontrada." }); return; }
