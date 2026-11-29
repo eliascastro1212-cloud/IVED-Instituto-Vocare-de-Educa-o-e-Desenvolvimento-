@@ -930,7 +930,7 @@ app.post("/api/tutor/grade-suggestion", authenticate, requireRoles(...learningEd
       include: {
         question: true,
         selectedOption: true,
-        submission: { include: { assessment: { select: { id: true, classId: true, title: true } }, student: { select: { name: true } } },
+        submission: { include: { assessment: { select: { id: true, classId: true, title: true } }, student: { select: { name: true } } } },
       },
     });
     if (!answer || !(await canEditLearningClass(answer.submission.assessment.classId, req.authUser!))) {
