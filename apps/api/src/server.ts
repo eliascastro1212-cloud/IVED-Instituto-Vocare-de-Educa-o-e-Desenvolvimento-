@@ -870,9 +870,23 @@ app.post("/api/academic/enrollments/:enrollmentId/certificate", authenticate, re
     const allGraded = assessments.every((assessment) => assessment.submissions[0]?.status === SubmissionStatus.GRADED);
     const eligible = isEligibleForCertificate({ completionPercent, requiredPercent: required, assessmentCount: assessments.length, average, passingAverage: passing, allAssessmentsGraded: allGraded });
     if (!eligible) { res.status(422).json({ error: "Certificado indisponível: conclua a trilha e atenda aos critérios acadêmicos.", completionPercent: Math.round(completionPercent), requiredPercent: required, average, passingAverage: passing }); return; }
-    const certificate = enrollment.certificate ?? await prisma.certificate.create({ data: { enrollmentId, institutionId: req.authUser!.institutionId, classId: enrollment.classId, studentId: enrollment.studentId, studentName: enrollment.student.name, courseTitle: classData.course.title, verificationCode: randomBytes(12).toString("hex").toUpperCase() } });
-    await prisma.enrollment.update({ where: { id: enrollmentId }, data: { status: EnrollmentStatus.COMPLETED, completedAt: enrollment.completedAt ?? new Date() } });
-    await prisma.auditEvent.create({ data: { actorId: req.authUser!.id, action: "CERTIFICATE_ISSUED", entityType: "Certificate", entityId: certificate.id } });
+    const certificate = await prisma.$transaction(async (tx) => {
+      const issued = await tx.certificate.upsert({
+        where: { enrollmentId },
+        create: {
+          enrollmentId, institutionId: req.authUser!.institutionId, classId: enrollment.classId,
+          studentId: enrollment.studentId, studentName: enrollment.student.name,
+          courseTitle: classData.course.title, verificationCode: randomBytes(12).toString("hex").toUpperCase(),
+        },
+        update: {},
+      });
+      await tx.enrollment.update({
+        where: { id: enrollmentId },
+        data: { status: EnrollmentStatus.COMPLETED, completedAt: enrollment.completedAt ?? new Date() },
+      });
+      await auditAcademic(tx, req.authUser!.id, "CERTIFICATE_ISSUED", "Certificate", issued.id);
+      return issued;
+    });
     res.status(201).json({ certificate });
   } catch (error) { next(error); }
 });
