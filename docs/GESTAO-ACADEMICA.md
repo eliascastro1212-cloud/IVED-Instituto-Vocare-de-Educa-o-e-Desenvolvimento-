@@ -211,4 +211,4 @@ A recuperação semântica respeita os mesmos filtros de instituição, turma, s
 - Arquivos DOC legados, PPT/PPTX, imagens e vídeos ainda não são aceitos nesta etapa.
 - Documentos já existentes antes da ativação do pgvector não recebem embeddings retroativamente nesta entrega; permanecem pesquisáveis lexicalmente até serem reprocessados. OCR, antivírus, armazenamento de originais em object storage e processamento assíncrono continuam como evoluções recomendadas.
 - O limite atual de recuperação é de até 1.500 trechos candidatos por turma e 12 trechos selecionados por consulta. O endpoint de reindexação processa até 500 trechos por chamada e informa quantos ainda faltam.
-- A migração `20261128230000_tutor_knowledge_base` deve ser aplicada no banco antes de usar os endpoints.
+- As migrações `20261128230000_tutor_knowledge_base` e `20261128233000_tutor_semantic_rag` devem ser aplicadas em ordem. A segunda instala a extensão pgvector, cria a coluna vetorial de 1.536 dimensões e o índice HNSW. O banco precisa permitir `CREATE EXTENSION vector`; a imagem Docker local foi alterada para `pgvector/pgvector:pg16`.
