@@ -785,7 +785,6 @@ app.get("/api/academic/performance", authenticate, requireRoles(...learningEdito
         const completedLessons = publishedLessons.filter((lesson) => lesson.progress.some((item) => item.studentId === enrollment.studentId)).length;
         const progressPercent = publishedLessonCount ? Math.round(completedLessons / publishedLessonCount * 100) : 0;
         const allAssessmentsGraded = assessmentGrades.every((item) => item.status === SubmissionStatus.GRADED);
-        const academicApproved = group.assessments.length === 0 || (average !== null && average >= passingAverage && allAssessmentsGraded);
         const eligibleForCertificate = isEligibleForCertificate({ completionPercent: progressPercent, requiredPercent: completionRequiredPercent, assessmentCount: group.assessments.length, average, passingAverage, allAssessmentsGraded });
         return {
           enrollmentId: enrollment.id, student: enrollment.student, enrollmentStatus: enrollment.status,
