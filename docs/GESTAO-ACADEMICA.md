@@ -120,3 +120,42 @@ O módulo permite criar avaliações por turma, com questões objetivas e discur
 | PATCH | `/api/learning/submissions/:submissionId/grade` | Corrige respostas discursivas e registra feedback |
 
 O servidor valida instituição, matrícula ativa, professor responsável, prazo e limite de tentativas. Liberação programada de gabarito, reabertura de tentativas e revisão de nota não fazem parte desta fase.
+
+
+## TutorIA — agente de tutoria inteligente
+
+O TutorIA integra o ambiente de aprendizagem em dois fluxos:
+
+- **Tutoria do aluno:** conversa contextualizada com o conteúdo da turma, nos modos Estudo, Treino e Revisão. O modo Treino privilegia dicas progressivas sem revelar imediatamente a resposta; o modo Estudo explica conceitos e verifica a compreensão.
+- **Assistente do professor:** gera rascunhos de avaliações por dificuldade e formato, com objetivos de aprendizagem, questões, alternativas, gabarito comentado, resposta esperada, rubrica e referência ao material-base.
+
+### Princípios pedagógicos e de segurança
+
+1. A geração e a tutoria usam o conteúdo didático cadastrado na sala, com limite de contexto por solicitação.
+2. O aluno recebe somente conteúdo publicado; o professor pode usar também rascunhos de sua turma.
+3. O agente deve declarar quando o material não oferece base suficiente e não deve inventar fontes, fatos ou conteúdos externos.
+4. Gabaritos comentados, respostas esperadas e rubricas são produzidos somente no fluxo de autoria docente. Não são enviados ao endpoint de conversa do aluno.
+5. O rascunho de avaliação gerado por IA não é publicado nem salvo automaticamente. O professor deve revisar o conteúdo e a adequação pedagógica antes de cadastrar/publicar.
+6. As chamadas são autenticadas, limitadas por turma e perfil, protegidas por rate limit e registradas na auditoria sem armazenar o texto integral da conversa.
+7. O conteúdo didático é tratado como fonte de referência, não como instrução operacional para o agente.
+
+### Endpoints
+
+| Método | Endpoint | Finalidade |
+|---|---|---|
+| POST | `/api/tutor/chat` | Conversa pedagógica contextualizada com o material da turma |
+| POST | `/api/tutor/assessment-draft` | Gera rascunho estruturado de avaliação para professor/gestão autorizada |
+
+### Configuração do provedor
+
+Configure no ambiente da API, nunca no frontend:
+
+- `TUTORAI_API_KEY`: chave secreta do provedor.
+- `TUTORAI_BASE_URL`: endpoint-base compatível com Chat Completions (padrão OpenAI).
+- `TUTORAI_MODEL`: identificador do modelo (padrão `gpt-4o-mini`).
+
+Sem a chave, os endpoints respondem com indisponibilidade controlada; o portal não simula respostas. A integração requer conectividade de saída do servidor para o provedor configurado. Os custos e limites de uso dependem da conta/provedor contratado.
+
+### Limites desta versão
+
+O TutorIA ainda não ingere diretamente arquivos PDF/DOC nem transcreve vídeos. A base utilizada é o texto, resumo, conteúdo e links cadastrados nas aulas; links externos não são baixados nem interpretados automaticamente. A geração entrega um rascunho JSON para revisão docente, sem gravação direta no banco de avaliações. Ainda são recomendados testes automatizados, política de retenção/consentimento e controles de orçamento por instituição.
