@@ -27,6 +27,54 @@ Portal institucional e ambiente acadêmico online do Instituto Vocare de Educaç
 
 Consulte [gestão acadêmica](docs/GESTAO-ACADEMICA.md) para as rotas e limites do ambiente de aprendizagem. Consulte [documentação de arquitetura](docs/ARQUITETURA-PORTAL-ACADEMICO.md), [gestão acadêmica](docs/GESTAO-ACADEMICA.md), [dados e autenticação](docs/DADOS-E-AUTENTICACAO.md) e [administração e acesso](docs/ADMINISTRACAO-E-ACESSO.md).
 
+## Ambiente isolado de testes integrados
+
+O ambiente de homologação usa um serviço e volume Docker próprios, sem compartilhar o banco de desenvolvimento:
+
+- Compose: `docker-compose.test.yml`.
+- Banco: `ived_test`, usuário `ived_test`, PostgreSQL 16 com pgvector.
+- Porta local: `127.0.0.1:55432` (não exposta à rede).
+- Volume exclusivo: `ived_test_postgres_data`.
+- API de testes: porta `3334`; frontend de testes: origem `http://localhost:5174`.
+- Configuração de exemplo: copie `apps/api/.env.test.example` para `apps/api/.env.test` e ajuste a senha para coincidir com `IVED_TEST_POSTGRES_PASSWORD` usada pelo Compose.
+
+Subir e parar o banco:
+
+```bash
+npm run test:db:up
+npm run test:db:down
+```
+
+Aguarde o healthcheck ficar saudável. No PowerShell, configure a conexão para os comandos Prisma e a API:
+
+```powershell
+$env:DATABASE_URL = "postgresql://ived_test:ived_test_only_change_me@localhost:55432/ived_test?schema=public"
+$env:PORT = "3334"
+$env:WEB_ORIGIN = "http://localhost:5174"
+npm run db:generate --workspace @ived/api
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+```
+
+No Bash:
+
+```bash
+export DATABASE_URL="postgresql://ived_test:ived_test_only_change_me@localhost:55432/ived_test?schema=public"
+export PORT=3334
+export WEB_ORIGIN="http://localhost:5174"
+npm run db:generate --workspace @ived/api
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+```
+
+Para executar testes unitários, typecheck e build:
+
+```bash
+npm run test --workspace @ived/api
+npm run typecheck
+npm run build
+```
+
+**Atenção:** `npm run test:db:reset` apaga permanentemente o volume exclusivo de testes e recria o banco vazio. Não execute com dados que deseja preservar. Nunca aponte `DATABASE_URL` para produção durante esta homologação. O bootstrap inicial deve ser executado manualmente e somente com `IVED_ALLOW_BOOTSTRAP=YES`, usando credenciais fictícias e exclusivas deste ambiente.
+
 ## Desenvolvimento local
 
 Requisitos: Node.js 20 ou superior e PostgreSQL 16.
