@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-marsala: #5E1914;
+  --color-marsala-dark: #45110D;
+  --color-gold: #C5A059;
+  --color-ivory: #F9F8F6;
+  --color-graphite: #1F2937;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #1F2937;
+    background-color: #F9F8F6;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

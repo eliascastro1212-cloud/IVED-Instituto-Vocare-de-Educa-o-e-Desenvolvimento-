@@ -1,0 +1,6 @@
+{
+  "name": "IVED — Gestão Educacional & AVA",
+  "description": "Portal educacional e AVA do IVED — Instituto Vocare de Educação e Desenvolvimento para os cursos livres on-line de Cristologia: A Pessoa e a Obra de Cristo e Direito Eclesiástico Aplicado: Gestão Jurídica de Igrejas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
